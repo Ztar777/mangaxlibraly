@@ -1,0 +1,30 @@
+{
+"id": "./",
+"name": "MangaVault - PDF漫画図書館＆リーダー",
+"short_name": "MangaVault",
+"description": "ブラウザ内（IndexedDB）にPDFを保存してオフラインでも快適に読める漫画図書館＆リーダー",
+"lang": "ja",
+"dir": "ltr",
+"start_url": "./",
+"scope": "./",
+"display": "standalone",
+"display_override": ["standalone", "minimal-ui"],
+"orientation": "any",
+"background_color": "#0b0e14",
+"theme_color": "#121721",
+"categories": ["books", "entertainment", "utilities"],
+"icons": [
+{
+"src": "./icon.svg",
+"sizes": "any",
+"type": "image/svg+xml",
+"purpose": "any"
+},
+{
+"src": "./icon.svg",
+"sizes": "any",
+"type": "image/svg+xml",
+"purpose": "maskable"
+}
+]
+}
