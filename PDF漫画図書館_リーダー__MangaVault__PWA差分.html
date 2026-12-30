@@ -1,0 +1,3418 @@
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>MangaVault - PDF漫画図書館＆リーダー</title>
+
+  <!-- PWA設定（GitHub Pagesのサブディレクトリ対応のためすべて相対パス） -->
+  <meta name="description" content="ブラウザ内（ローカル）にPDFを保存して快適に読める、プライバシー重視の漫画図書館＆リーダー" />
+  <meta name="theme-color" content="#121721" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MangaVault" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <!-- iOS Safariホーム画面用PNGアイコンを配置した場合は下のコメントを解除 -->
+  <!-- <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" /> -->
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // Tailwind設定: ダークモードをclass制御にし、日本語向けフォント・カラーを拡張
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans JP"', '"Inter"', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            library: {
+              950: '#0b0e14',
+              900: '#121721',
+              850: '#181f2c',
+              800: '#20293a',
+              700: '#2e3b52',
+            },
+            amberwarm: {
+              400: '#fbbf24',
+              500: '#f59e0b',
+              600: '#d97706',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Google Fonts (Inter & Noto Sans JP) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet" />
+
+  <!-- PDF.js v3.11.174 (UMD版で単一HTML内でも安定動作) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <style>
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(245, 158, 11, 0.55);
+    }
+
+    /* 本棚（Bookshelf）のリアルな立体感と棚板 */
+    .manga-cover-shadow {
+      box-shadow:
+        -3px 0 6px rgba(0, 0, 0, 0.45),
+        4px 8px 18px rgba(0, 0, 0, 0.45),
+        inset 3px 0 4px rgba(255, 255, 255, 0.14),
+        inset -2px 0 6px rgba(0, 0, 0, 0.28);
+    }
+    .light-cover-shadow {
+      box-shadow:
+        -2px 0 5px rgba(15, 23, 42, 0.18),
+        4px 8px 18px rgba(15, 23, 42, 0.16),
+        inset 3px 0 4px rgba(255, 255, 255, 0.35),
+        inset -1px 0 3px rgba(15, 23, 42, 0.12);
+    }
+    .bookshelf-ledge {
+      position: relative;
+    }
+    .bookshelf-ledge::after {
+      content: '';
+      display: block;
+      height: 14px;
+      width: 100%;
+      margin-top: 2px;
+      border-radius: 4px;
+      background: linear-gradient(180deg, #4b3621 0%, #2d1f12 65%, #1c130b 100%);
+      box-shadow: 0 8px 14px -4px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 230, 190, 0.18);
+    }
+    html:not(.dark) .bookshelf-ledge::after {
+      background: linear-gradient(180deg, #d7b287 0%, #b48453 70%, #8f6338 100%);
+      box-shadow: 0 8px 14px -6px rgba(60, 40, 20, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    }
+
+    /* 見開き表示時の中央ノド（綴じ目）シャドウ */
+    .spread-gutter-left {
+      box-shadow: inset -14px 0 20px -12px rgba(0, 0, 0, 0.55);
+    }
+    .spread-gutter-right {
+      box-shadow: inset 14px 0 20px -12px rgba(0, 0, 0, 0.55);
+    }
+
+    /* リーダーHUDアニメーション */
+    .hud-transition {
+      transition: opacity 0.25s ease, transform 0.25s ease, visibility 0.25s ease;
+    }
+    .hud-hidden-top {
+      opacity: 0;
+      transform: translateY(-100%);
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .hud-hidden-bottom {
+      opacity: 0;
+      transform: translateY(100%);
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* ページめくり時のフェード演出 */
+    @keyframes pageTurnFade {
+      from { opacity: 0.35; transform: scale(0.992); }
+      to { opacity: 1; transform: scale(1); }
+    }
+    .animate-page-turn {
+      animation: pageTurnFade 0.18s ease-out;
+    }
+
+    /* タップフラッシュフィードバック */
+    @keyframes tapFlash {
+      0% { opacity: 0; transform: scale(0.8); }
+      35% { opacity: 0.9; transform: scale(1); }
+      100% { opacity: 0; transform: scale(1.12); }
+    }
+    .animate-tap-flash {
+      animation: tapFlash 0.45s ease-out forwards;
+    }
+
+    /* カスタムレンジスライダー */
+    input[type="range"].reader-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].reader-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #f59e0b;
+      border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    input[type="range"].reader-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    input[type="range"].reader-slider::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #f59e0b;
+      border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+      cursor: pointer;
+    }
+
+    /* 縦スクロール時の画像選択防止 */
+    .no-select {
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+  </style>
+</head>
+<body class="font-sans bg-slate-100 text-slate-900 dark:bg-library-950 dark:text-slate-100 min-h-screen overflow-x-hidden transition-colors duration-200">
+
+  <!-- ==================== ライブラリ画面 ==================== -->
+  <div id="library-view" class="min-h-screen flex flex-col">
+
+    <!-- ヘッダーナビゲーション -->
+    <header class="sticky top-0 z-30 bg-white/85 dark:bg-library-900/85 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90">
+      <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center gap-3 justify-between">
+        <!-- ブランドロゴ -->
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20 shrink-0">
+            <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+            </svg>
+          </div>
+          <div>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight leading-none flex items-center gap-1.5">
+              MangaVault
+              <span class="hidden sm:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">PDF</span>
+            </h1>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">プライベート漫画図書館＆リーダー</p>
+          </div>
+        </div>
+
+        <!-- 検索ボックス（デスクトップ中央） -->
+        <div class="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 sm:max-w-md relative">
+          <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
+          </svg>
+          <input
+            id="search-input"
+            type="text"
+            placeholder="タイトル・作者・タグで検索..."
+            class="w-full pl-9 pr-8 py-2 text-sm rounded-xl bg-slate-100 dark:bg-library-850 border border-slate-200 dark:border-slate-700/80 focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 outline-none transition"
+          />
+          <button id="search-clear-btn" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5" aria-label="検索をクリア">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <!-- 右アクションボタン群 -->
+        <div class="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2">
+          <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
+          <button
+            id="upload-btn"
+            class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 active:scale-[0.98] text-white text-xs sm:text-sm font-bold shadow-md shadow-amber-500/25 transition cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            <span>PDFを追加</span>
+          </button>
+
+          <!-- PWAインストールボタン（対応ブラウザで自動表示） -->
+          <button
+            id="pwa-install-btn"
+            title="アプリとしてインストール"
+            class="hidden items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-slate-100 dark:bg-library-850 hover:bg-slate-200 dark:hover:bg-library-800 border border-amber-500/40 text-amber-600 dark:text-amber-400 text-xs sm:text-sm font-bold transition cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"/></svg>
+            <span class="hidden md:inline">アプリ化</span>
+          </button>
+
+          <!-- ストレージ情報/ヘルプ -->
+          <button id="library-info-btn" title="図書館情報・ストレージ・ヘルプ" class="p-2 rounded-xl bg-slate-100 dark:bg-library-850 hover:bg-slate-200 dark:hover:bg-library-800 border border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-slate-300 transition">
+            <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          </button>
+
+          <!-- テーマ切替 -->
+          <button id="theme-toggle-btn" title="ライト/ダークモード切替" class="p-2 rounded-xl bg-slate-100 dark:bg-library-850 hover:bg-slate-200 dark:hover:bg-library-800 border border-slate-200 dark:border-slate-700/80 text-slate-600 dark:text-amber-400 transition">
+            <svg id="theme-icon-sun" class="w-4 h-4 sm:w-5 sm:h-5 hidden dark:block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+            <svg id="theme-icon-moon" class="w-4 h-4 sm:w-5 sm:h-5 block dark:hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-6 flex flex-col gap-5">
+
+      <!-- 統計ミニダッシュボード -->
+      <section class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div class="rounded-2xl bg-white dark:bg-library-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center gap-3 shadow-sm">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400">蔵書数</div>
+            <div id="stat-total-books" class="text-lg sm:text-xl font-bold tabular-nums">0冊</div>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-library-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center gap-3 shadow-sm">
+          <div class="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400">読書中</div>
+            <div id="stat-reading-books" class="text-lg sm:text-xl font-bold tabular-nums">0冊</div>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-library-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center gap-3 shadow-sm">
+          <div class="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400">読了</div>
+            <div id="stat-completed-books" class="text-lg sm:text-xl font-bold tabular-nums">0冊</div>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-white dark:bg-library-900 border border-slate-200/80 dark:border-slate-800 p-3.5 flex items-center gap-3 shadow-sm">
+          <div class="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+          </div>
+          <div>
+            <div class="text-[11px] text-slate-500 dark:text-slate-400">総読破ページ</div>
+            <div id="stat-pages-read" class="text-lg sm:text-xl font-bold tabular-nums">0p</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 最近読んだ本（クイック再開バナー） -->
+      <section id="continue-reading-banner" class="hidden rounded-2xl bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-transparent dark:from-amber-500/15 dark:via-library-850 dark:to-library-900 border border-amber-500/30 p-3.5 sm:p-4 flex items-center justify-between gap-4 shadow-sm">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <img id="continue-cover" src="" alt="表紙" class="w-12 h-16 sm:w-14 sm:h-20 object-cover rounded-lg shadow-md shrink-0 bg-slate-800" />
+          <div class="min-w-0">
+            <div class="text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">つづきから読む</div>
+            <h2 id="continue-title" class="text-sm sm:text-base font-bold truncate mt-0.5">タイトル</h2>
+            <p id="continue-meta" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">1 / 1 ページ (0%)</p>
+          </div>
+        </div>
+        <button id="continue-open-btn" class="shrink-0 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-sm shadow-md shadow-amber-500/20 transition flex items-center gap-1.5">
+          <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <span>再開</span>
+        </button>
+      </section>
+
+      <!-- フィルター・並び替え・表示切替ツールバー -->
+      <section class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <!-- ステータスフィルタータブ -->
+        <div id="filter-tabs" class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+          <button data-filter="all" class="filter-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-amber-500 text-slate-950 shadow-sm">すべて</button>
+          <button data-filter="reading" class="filter-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-amber-500/50">読書中</button>
+          <button data-filter="unread" class="filter-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-amber-500/50">未読</button>
+          <button data-filter="completed" class="filter-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-amber-500/50">読了</button>
+          <button data-filter="favorites" class="filter-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 inline-flex items-center gap-1">
+            <svg class="w-3.5 h-3.5 text-amber-500" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            お気に入り
+          </button>
+        </div>
+
+        <!-- タグ / ソート / ビュー切替 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="tag-filter-select" class="text-xs sm:text-sm px-3 py-1.5 rounded-xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 outline-none focus:border-amber-500 cursor-pointer">
+            <option value="">すべてのタグ</option>
+          </select>
+
+          <select id="sort-select" class="text-xs sm:text-sm px-3 py-1.5 rounded-xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 outline-none focus:border-amber-500 cursor-pointer">
+            <option value="lastRead">最近読んだ順</option>
+            <option value="addedDesc">追加が新しい順</option>
+            <option value="addedAsc">追加が古い順</option>
+            <option value="titleAsc">タイトル順</option>
+            <option value="progressDesc">進捗が高い順</option>
+          </select>
+
+          <!-- 表示切替（本棚 / グリッド / リスト） -->
+          <div class="inline-flex rounded-xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 p-0.5">
+            <button data-view="shelf" title="本棚表示" class="view-mode-btn p-1.5 rounded-lg transition bg-amber-500/20 text-amber-600 dark:text-amber-400">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16M6 6v6m4-6v6m4-6v6m4-6v6M7 12v6m5-6v6m5-6v6"/></svg>
+            </button>
+            <button data-view="grid" title="グリッド表示" class="view-mode-btn p-1.5 rounded-lg transition text-slate-500 hover:text-slate-700 dark:hover:text-slate-200">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1H5a1 1 0 01-1-1V5zm10 0a1 1 0 011-1h4a1 1 0 011 1v5a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 15a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H5a1 1 0 01-1-1v-4zm10 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
+            </button>
+            <button data-view="list" title="リスト表示" class="view-mode-btn p-1.5 rounded-lg transition text-slate-500 hover:text-slate-700 dark:hover:text-slate-200">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 蔵書表示エリア -->
+      <section id="library-content" class="flex-1 min-h-[260px]"></section>
+
+      <!-- ドロップ誘導フッターゾーン -->
+      <div id="dropzone-card" class="rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700/80 hover:border-amber-500/70 bg-white/50 dark:bg-library-900/40 p-6 text-center transition cursor-pointer">
+        <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+          <div class="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+          </div>
+          <div class="text-center sm:text-left">
+            <p class="text-sm font-bold">PDF漫画ファイルをここにドラッグ＆ドロップ（またはクリックして選択）</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">複数ファイルの一括登録に対応。データはすべてあなたのブラウザ内（ローカル）にのみ保存されます。</p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- フッター -->
+    <footer class="border-t border-slate-200 dark:border-slate-800/80 py-4 text-center text-xs text-slate-500 dark:text-slate-400">
+      <span>MangaVault — プライバシー重視のローカルPDF漫画図書館＆リーダー</span>
+    </footer>
+  </div>
+
+  <!-- 画面全体ドラッグ＆ドロップオーバーレイ -->
+  <div id="global-drop-overlay" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center p-6 pointer-events-none">
+    <div class="max-w-lg w-full rounded-3xl border-4 border-dashed border-amber-400 bg-library-900/90 p-10 text-center shadow-2xl">
+      <div class="w-16 h-16 mx-auto rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mb-4">
+        <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+      </div>
+      <h3 class="text-xl font-bold text-white">ここにドロップして図書館に追加</h3>
+      <p class="text-sm text-slate-300 mt-2">PDFファイルを自動で解析し、表紙サムネイルを生成します</p>
+    </div>
+  </div>
+
+  <!-- ==================== 漫画リーダー画面 ==================== -->
+  <div id="reader-view" class="fixed inset-0 z-50 hidden flex-col bg-[#0d0d10] text-slate-100 no-select overflow-hidden">
+
+    <!-- リーダー上部HUD -->
+    <div id="reader-top-hud" class="hud-transition absolute top-0 inset-x-0 z-30 bg-gradient-to-b from-black/90 via-black/75 to-transparent px-3 sm:px-5 pt-3 pb-6 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="reader-back-btn" class="inline-flex items-center gap-1 px-2.5 sm:px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md text-xs sm:text-sm font-semibold transition shrink-0">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          <span class="hidden sm:inline">図書館</span>
+        </button>
+        <div class="min-w-0">
+          <h2 id="reader-title" class="text-sm sm:text-base font-bold truncate drop-shadow">漫画タイトル</h2>
+          <p id="reader-subtitle" class="text-[11px] text-slate-300 truncate">作者 / 綴じ方向</p>
+        </div>
+      </div>
+
+      <!-- 右上ツール群 -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="reader-bookmark-btn" title="このページにしおりを挟む (B)" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md transition">
+          <svg id="reader-bookmark-icon" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+        </button>
+        <button id="reader-thumbs-btn" title="ページ一覧・しおり (T)" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md transition">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></svg>
+        </button>
+        <button id="reader-settings-btn" title="表示設定 (S)" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md transition">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+        </button>
+        <button id="reader-fullscreen-btn" title="全画面切替 (F)" class="hidden sm:inline-flex p-2 rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-md transition">
+          <svg id="fs-enter-icon" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+          <svg id="fs-exit-icon" class="w-5 h-5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9L4 4m0 0v4m0-4h4m7 5l5-5m0 0h-4m4 0v4m-5 7l5 5m0 0v-4m0 4h-4M9 15l-5 5m0 0h4m-4 0v-4"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- リーダー描画ビューポート -->
+    <div id="reader-viewport" class="relative flex-1 w-full h-full overflow-auto flex items-center justify-center transition-colors duration-200">
+      <!-- ページモード（単ページ / 見開き） -->
+      <div id="reader-paged-stage" class="relative flex items-center justify-center min-w-full min-h-full p-1 sm:p-2">
+        <div id="reader-canvas-group" class="flex items-center justify-center gap-0 transition-transform duration-150">
+          <!-- 左側キャンバス（見開き時） -->
+          <canvas id="reader-canvas-left" class="hidden max-w-none bg-white"></canvas>
+          <!-- 右側/単ページキャンバス -->
+          <canvas id="reader-canvas-right" class="max-w-none bg-white"></canvas>
+        </div>
+      </div>
+
+      <!-- 縦スクロールモード（Webtoon） -->
+      <div id="reader-vertical-stage" class="hidden w-full max-w-4xl mx-auto py-16 px-0 sm:px-4 flex flex-col items-center gap-1.5"></div>
+
+      <!-- ローディングスピナー -->
+      <div id="reader-loader" class="pointer-events-none hidden fixed inset-0 z-20 flex items-center justify-center">
+        <div class="px-4 py-3 rounded-2xl bg-black/75 backdrop-blur-md flex items-center gap-2.5 text-sm font-medium">
+          <div class="w-4 h-4 rounded-full border-2 border-amber-400 border-t-transparent animate-spin"></div>
+          <span>ページを描画中...</span>
+        </div>
+      </div>
+
+      <!-- タップゾーン視覚フィードバック -->
+      <div id="reader-tap-feedback" class="pointer-events-none hidden fixed inset-0 z-20 items-center justify-center">
+        <div id="tap-feedback-badge" class="w-16 h-16 rounded-full bg-black/65 backdrop-blur-md border border-white/20 flex items-center justify-center text-white shadow-2xl"></div>
+      </div>
+
+      <!-- タップナビゲーションゾーン（ページモードのみ有効） -->
+      <div id="reader-tap-zones" class="fixed inset-0 z-10 flex pointer-events-auto">
+        <div id="tap-zone-left" class="w-[30%] h-full cursor-pointer group flex items-center justify-start pl-3">
+          <div class="tap-hint opacity-0 group-hover:opacity-60 transition bg-black/45 rounded-full p-2 text-white hidden sm:flex">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          </div>
+        </div>
+        <div id="tap-zone-center" class="w-[40%] h-full cursor-pointer"></div>
+        <div id="tap-zone-right" class="w-[30%] h-full cursor-pointer group flex items-center justify-end pr-3">
+          <div class="tap-hint opacity-0 group-hover:opacity-60 transition bg-black/45 rounded-full p-2 text-white hidden sm:flex">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- リーダー下部HUD -->
+    <div id="reader-bottom-hud" class="hud-transition absolute bottom-0 inset-x-0 z-30 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-3 sm:px-6 pt-8 pb-3 sm:pb-4 flex flex-col gap-2.5">
+      <!-- ページシークバー -->
+      <div class="max-w-4xl w-full mx-auto flex items-center gap-3">
+        <button id="reader-prev-btn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold transition shrink-0 flex items-center gap-1">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          <span id="prev-btn-label" class="hidden sm:inline">前へ</span>
+        </button>
+
+        <div class="flex-1 flex items-center gap-2 relative">
+          <span id="slider-edge-left" class="text-[11px] font-mono text-slate-300 tabular-nums w-8 text-right shrink-0">1</span>
+          <input id="reader-page-slider" type="range" min="1" max="1" value="1" class="reader-slider flex-1 bg-white/25" />
+          <span id="slider-edge-right" class="text-[11px] font-mono text-slate-300 tabular-nums w-8 text-left shrink-0">1</span>
+        </div>
+
+        <button id="reader-next-btn" class="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold transition shrink-0 flex items-center gap-1">
+          <span id="next-btn-label" class="hidden sm:inline">次へ</span>
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+
+      <!-- クイックコントロール行 -->
+      <div class="max-w-4xl w-full mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
+        <!-- ページ番号直接入力ジャンプ -->
+        <div class="flex items-center gap-1.5 bg-white/10 px-2.5 py-1 rounded-lg">
+          <span id="reader-page-label" class="font-bold tabular-nums text-amber-400">1</span>
+          <span class="text-slate-400">/</span>
+          <span id="reader-total-pages" class="tabular-nums text-slate-200">1</span>
+          <span id="reader-progress-pct" class="text-[10px] text-slate-400 ml-1 tabular-nums">(0%)</span>
+        </div>
+
+        <!-- クイック切替ボタン -->
+        <div class="flex items-center gap-1.5 overflow-x-auto">
+          <button id="quick-direction-btn" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-medium whitespace-nowrap transition">右開き</button>
+          <button id="quick-layout-btn" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-medium whitespace-nowrap transition">見開き</button>
+          <button id="quick-cover-btn" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 font-medium whitespace-nowrap transition">表紙単独: ON</button>
+          <div class="hidden sm:flex items-center gap-1 bg-white/10 rounded-lg px-1.5 py-0.5">
+            <button id="quick-zoom-out" class="px-1.5 py-0.5 hover:text-amber-400 font-bold" title="縮小">−</button>
+            <span id="quick-zoom-label" class="text-[11px] tabular-nums w-10 text-center">100%</span>
+            <button id="quick-zoom-in" class="px-1.5 py-0.5 hover:text-amber-400 font-bold" title="拡大">＋</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- サイドドロワー（サムネイル一覧・しおり・設定） -->
+    <div id="reader-drawer-backdrop" class="hidden fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px]"></div>
+    <aside id="reader-drawer" class="fixed top-0 right-0 bottom-0 z-50 w-full max-w-sm bg-library-900/98 border-l border-slate-700/80 shadow-2xl transform translate-x-full transition-transform duration-250 flex flex-col">
+      <!-- ドロワーヘッダー & タブ -->
+      <div class="p-3 border-b border-slate-800 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1 bg-library-950 p-1 rounded-xl flex-1">
+          <button data-drawer-tab="thumbs" class="drawer-tab flex-1 py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950">ページ一覧</button>
+          <button data-drawer-tab="bookmarks" class="drawer-tab flex-1 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white">しおり</button>
+          <button data-drawer-tab="settings" class="drawer-tab flex-1 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white">表示設定</button>
+        </div>
+        <button id="reader-drawer-close" class="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- タブ1: サムネイルグリッド -->
+      <div id="drawer-panel-thumbs" class="flex-1 overflow-y-auto p-3">
+        <div class="flex items-center justify-between mb-3 px-1">
+          <span class="text-xs text-slate-400">タップしてページへ移動</span>
+          <div class="flex items-center gap-1.5">
+            <input id="jump-page-input" type="number" min="1" placeholder="P." class="w-16 px-2 py-1 text-xs rounded-lg bg-library-950 border border-slate-700 text-white outline-none focus:border-amber-500" />
+            <button id="jump-page-btn" class="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 text-xs font-bold hover:bg-amber-400">移動</button>
+          </div>
+        </div>
+        <div id="thumbs-grid" class="grid grid-cols-3 gap-2.5"></div>
+      </div>
+
+      <!-- タブ2: しおりリスト -->
+      <div id="drawer-panel-bookmarks" class="hidden flex-1 overflow-y-auto p-3 flex flex-col gap-2">
+        <button id="drawer-add-bookmark-btn" class="w-full py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-400 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg>
+          現在のページにしおりを挟む / 解除
+        </button>
+        <div id="bookmarks-list" class="flex flex-col gap-2 mt-2"></div>
+      </div>
+
+      <!-- タブ3: 詳細表示設定 -->
+      <div id="drawer-panel-settings" class="hidden flex-1 overflow-y-auto p-4 flex flex-col gap-5 text-sm">
+        <!-- 綴じ方向 / 読み方 -->
+        <div>
+          <label class="text-xs font-bold text-slate-400 block mb-2">読み方・綴じ方向（この本に保存）</label>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button data-setting-dir="rtl" class="setting-dir-btn py-2 px-1 rounded-xl border text-xs font-semibold transition">右開き<br><span class="text-[10px] opacity-70">漫画標準</span></button>
+            <button data-setting-dir="ltr" class="setting-dir-btn py-2 px-1 rounded-xl border text-xs font-semibold transition">左開き<br><span class="text-[10px] opacity-70">洋書・画集</span></button>
+            <button data-setting-dir="vertical" class="setting-dir-btn py-2 px-1 rounded-xl border text-xs font-semibold transition">縦スク<br><span class="text-[10px] opacity-70">Webtoon</span></button>
+          </div>
+        </div>
+
+        <!-- ページレイアウト -->
+        <div id="setting-layout-section">
+          <label class="text-xs font-bold text-slate-400 block mb-2">ページ表示レイアウト</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button data-setting-layout="single" class="setting-layout-btn py-2 rounded-xl border text-xs font-semibold transition">単ページ (1枚)</button>
+            <button data-setting-layout="spread" class="setting-layout-btn py-2 rounded-xl border text-xs font-semibold transition">見開き (2枚)</button>
+          </div>
+          <label class="mt-3 flex items-center justify-between gap-2 p-2.5 rounded-xl bg-library-950 border border-slate-800 cursor-pointer">
+            <div>
+              <div class="text-xs font-bold">表紙を単独で表示</div>
+              <div class="text-[10px] text-slate-400">2-3ページ目以降を正しく見開きペアに</div>
+            </div>
+            <input id="setting-cover-alone" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" />
+          </label>
+          <label class="mt-2 flex items-center justify-between gap-2 p-2.5 rounded-xl bg-library-950 border border-slate-800 cursor-pointer">
+            <div>
+              <div class="text-xs font-bold">見開きの中央に影をつける</div>
+              <div class="text-[10px] text-slate-400">紙の本のような綴じ目の立体感</div>
+            </div>
+            <input id="setting-gutter-shadow" type="checkbox" class="w-4 h-4 accent-amber-500 cursor-pointer" />
+          </label>
+        </div>
+
+        <!-- フィット・ズーム -->
+        <div>
+          <label class="text-xs font-bold text-slate-400 block mb-2">拡大・画面フィット</label>
+          <div class="grid grid-cols-2 gap-2 mb-3">
+            <button data-setting-fit="page" class="setting-fit-btn py-2 rounded-xl border text-xs font-semibold transition">画面全体に収める</button>
+            <button data-setting-fit="width" class="setting-fit-btn py-2 rounded-xl border text-xs font-semibold transition">横幅に合わせる</button>
+          </div>
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="text-slate-400">ズーム倍率</span>
+            <span id="setting-zoom-val" class="font-bold text-amber-400 tabular-nums">100%</span>
+          </div>
+          <input id="setting-zoom-range" type="range" min="50" max="250" step="10" value="100" class="reader-slider w-full bg-slate-700" />
+        </div>
+
+        <!-- 明るさ・ブルーライト軽減 -->
+        <div>
+          <label class="text-xs font-bold text-slate-400 block mb-2">目に優しい表示フィルター</label>
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="text-slate-400">明るさ</span>
+            <span id="setting-brightness-val" class="font-bold tabular-nums">100%</span>
+          </div>
+          <input id="setting-brightness-range" type="range" min="50" max="125" step="5" value="100" class="reader-slider w-full bg-slate-700 mb-3" />
+          <div class="flex items-center justify-between text-xs mb-1">
+            <span class="text-slate-400">暖色（セピア）フィルター</span>
+            <span id="setting-sepia-val" class="font-bold tabular-nums">0%</span>
+          </div>
+          <input id="setting-sepia-range" type="range" min="0" max="60" step="5" value="0" class="reader-slider w-full bg-slate-700" />
+        </div>
+
+        <!-- 背景色 -->
+        <div>
+          <label class="text-xs font-bold text-slate-400 block mb-2">背景テーマ</label>
+          <div class="grid grid-cols-4 gap-2">
+            <button data-setting-bg="#000000" class="setting-bg-btn h-10 rounded-xl border-2 bg-black text-[10px] text-white font-bold">漆黒</button>
+            <button data-setting-bg="#111318" class="setting-bg-btn h-10 rounded-xl border-2 bg-[#111318] text-[10px] text-slate-200 font-bold">夜</button>
+            <button data-setting-bg="#f4ecd8" class="setting-bg-btn h-10 rounded-xl border-2 bg-[#f4ecd8] text-[10px] text-stone-800 font-bold">紙色</button>
+            <button data-setting-bg="#f1f5f9" class="setting-bg-btn h-10 rounded-xl border-2 bg-slate-100 text-[10px] text-slate-800 font-bold">白</button>
+          </div>
+        </div>
+
+        <!-- 操作ガイド -->
+        <div class="rounded-xl bg-library-950 border border-slate-800 p-3 text-[11px] text-slate-400 space-y-1">
+          <div class="font-bold text-slate-200 mb-1">ショートカットキー / 操作</div>
+          <div><kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">←</kbd> <kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">→</kbd> ページ移動（綴じ方向に自動対応）</div>
+          <div><kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">Space</kbd> 次のページ / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">M</kbd> 見開き切替</div>
+          <div><kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">B</kbd> しおり / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">T</kbd> 一覧 / <kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">F</kbd> 全画面</div>
+          <div><kbd class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200">Esc</kbd> ドロワー・リーダーを閉じる</div>
+          <div class="pt-1 text-amber-400/90">スマホ: 左右タップやスワイプで快適ページめくり</div>
+        </div>
+
+        <button id="reset-reader-filters-btn" class="py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 transition">表示フィルターをリセット</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ==================== 書籍編集モーダル ==================== -->
+  <div id="edit-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+    <div class="w-full max-w-lg rounded-3xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h3 class="text-base font-bold">書籍情報の編集</h3>
+        <button id="edit-modal-close" class="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="flex gap-4">
+          <img id="edit-cover-preview" src="" alt="表紙" class="w-20 h-28 object-cover rounded-xl shadow-md bg-slate-800 shrink-0" />
+          <div class="flex-1 space-y-3 min-w-0">
+            <div>
+              <label class="text-xs font-bold text-slate-500 dark:text-slate-400">タイトル</label>
+              <input id="edit-title" type="text" class="mt-1 w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-library-950 border border-slate-200 dark:border-slate-700 outline-none focus:border-amber-500" />
+            </div>
+            <div>
+              <label class="text-xs font-bold text-slate-500 dark:text-slate-400">作者・サークル</label>
+              <input id="edit-author" type="text" placeholder="不明" class="mt-1 w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-library-950 border border-slate-200 dark:border-slate-700 outline-none focus:border-amber-500" />
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-xs font-bold text-slate-500 dark:text-slate-400">タグ（カンマ区切り）</label>
+            <input id="edit-tags" type="text" placeholder="SF, ファンタジー, お気に入り" class="mt-1 w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-library-950 border border-slate-200 dark:border-slate-700 outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-500 dark:text-slate-400">デフォルトの読み方</label>
+            <select id="edit-direction" class="mt-1 w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-library-950 border border-slate-200 dark:border-slate-700 outline-none focus:border-amber-500">
+              <option value="rtl">右開き（漫画標準）</option>
+              <option value="ltr">左開き（洋書・画集）</option>
+              <option value="vertical">縦スクロール</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-500 dark:text-slate-400">メモ・感想</label>
+          <textarea id="edit-notes" rows="3" placeholder="お気に入りのシーンやメモ..." class="mt-1 w-full px-3 py-2 rounded-xl text-sm bg-slate-100 dark:bg-library-950 border border-slate-200 dark:border-slate-700 outline-none focus:border-amber-500 resize-none"></textarea>
+        </div>
+
+        <div id="edit-file-meta" class="text-[11px] text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-library-950 rounded-xl p-3 flex flex-wrap gap-x-4 gap-y-1"></div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <button id="edit-delete-btn" class="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold transition">削除</button>
+        <div class="flex items-center gap-2">
+          <button id="edit-reset-progress-btn" class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs font-semibold transition">進捗リセット</button>
+          <button id="edit-save-btn" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs sm:text-sm font-bold shadow transition">保存</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 図書館情報・ストレージモーダル ==================== -->
+  <div id="info-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/65 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-3xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-700/80 shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h3 class="text-base font-bold">図書館情報・ストレージ</h3>
+        <button id="info-modal-close" class="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 text-sm">
+        <div class="rounded-2xl bg-slate-100 dark:bg-library-950 p-4 space-y-2">
+          <div class="flex justify-between text-xs"><span class="text-slate-500 dark:text-slate-400">保存方式</span><span id="info-storage-mode" class="font-bold">IndexedDB（ローカル）</span></div>
+          <div class="flex justify-between text-xs"><span class="text-slate-500 dark:text-slate-400">蔵書数</span><span id="info-book-count" class="font-bold tabular-nums">0冊</span></div>
+          <div class="flex justify-between text-xs"><span class="text-slate-500 dark:text-slate-400">PDF使用容量（推定）</span><span id="info-storage-size" class="font-bold tabular-nums">0 MB</span></div>
+          <div class="flex justify-between text-xs"><span class="text-slate-500 dark:text-slate-400">PWA / オフライン</span><span id="info-pwa-status" class="font-bold">確認中...</span></div>
+        </div>
+        <!-- PWAインストール案内ブロック -->
+        <div id="info-pwa-box" class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3.5 space-y-2 hidden">
+          <div class="text-xs font-bold text-amber-600 dark:text-amber-400">アプリとしてインストール</div>
+          <p id="info-pwa-desc" class="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+          <button id="info-pwa-install-btn" class="hidden w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold transition">ホーム画面 / デスクトップに追加</button>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+          アップロードしたPDFファイルは外部サーバーに一切送信されず、お使いのブラウザ内のストレージにのみ保存されます。ブラウザの閲覧データを削除すると蔵書も消去されますのでご注意ください。
+        </p>
+        <div class="flex flex-col gap-2">
+          <button id="restore-samples-btn" class="w-full py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-600 dark:text-amber-400 text-xs font-bold transition">サンプル漫画を本棚に追加する</button>
+          <button id="clear-all-btn" class="w-full py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-bold transition">すべての蔵書データを削除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 汎用確認モーダル（alert/confirm代替） ==================== -->
+  <div id="confirm-modal" class="fixed inset-0 z-[60] hidden items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="w-full max-w-sm rounded-3xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 text-center space-y-4">
+      <div class="w-12 h-12 mx-auto rounded-2xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>
+      </div>
+      <div>
+        <h3 id="confirm-title" class="text-base font-bold">確認</h3>
+        <p id="confirm-message" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed"></p>
+      </div>
+      <div class="flex items-center gap-2 pt-1">
+        <button id="confirm-cancel-btn" class="flex-1 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-xs sm:text-sm font-semibold transition">キャンセル</button>
+        <button id="confirm-ok-btn" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-sm font-bold shadow transition">実行する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== トースト通知コンテナ ==================== -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 max-w-xs w-full pointer-events-none px-2 sm:px-0"></div>
+
+  <!-- PDFアップロード進捗ミニバー -->
+  <div id="upload-progress-card" class="hidden fixed bottom-4 left-4 z-[65] w-72 rounded-2xl bg-white dark:bg-library-900 border border-amber-500/40 shadow-2xl p-3.5">
+    <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+      <span class="flex items-center gap-1.5">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
+        <span id="upload-status-text">PDFを取り込み中...</span>
+      </span>
+      <span id="upload-count-text" class="tabular-nums text-amber-500">0/0</span>
+    </div>
+    <div class="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+      <div id="upload-progress-bar" class="h-full bg-gradient-to-r from-amber-500 to-orange-500 transition-all duration-200" style="width: 0%"></div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * MangaVault - PDF漫画図書館＆リーダー
+     * Single-file architecture:
+     * 1. Utils: 安全なエスケープ、UUID、フォーマット、トースト・確認ダイアログ
+     * 2. StorageManager: IndexedDB + メモリフォールバックによる永続化
+     * 3. SampleMangaGenerator: オリジナルのサンプル漫画2作品（Canvasベクター描画）
+     * 4. PDFEngine: PDF.js管理、サムネイル生成、キャンセル可能な高DPIレンダリング
+     * 5. AppState & LibraryController: 本棚/グリッド/リスト、検索、フィルター、D&D取り込み
+     * 6. ReaderController: 右開き/左開き/縦スクロール、見開き・表紙単独、ズーム、しおり、スワイプ・キーボード操作
+     */
+
+    // =========================================================================
+    // 0. PDF.js ワーカー初期設定
+    // =========================================================================
+    const PDFJS_WORKER_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    if (window.pdfjsLib) {
+      try {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL;
+      } catch (err) {
+        console.warn('PDF.js workerSrc設定警告:', err);
+      }
+    }
+
+    // =========================================================================
+    // 1. ユーティリティ関数
+    // =========================================================================
+    const Utils = {
+      /** HTML特殊文字をエスケープしてXSSを防止 */
+      escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      },
+      /** 一意のID生成 */
+      uid() {
+        return 'bk_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      },
+      /** バイト数をMB/KB表示に整形 */
+      formatBytes(bytes) {
+        if (!bytes || bytes <= 0) return '0 KB';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      },
+      /** 綴じ方向ラベル */
+      dirLabel(dir) {
+        if (dir === 'rtl') return '右開き';
+        if (dir === 'ltr') return '左開き';
+        return '縦スク';
+      },
+      /** 進捗から読書ステータスを判定 */
+      getStatus(book) {
+        if (!book.totalPages || book.currentPage <= 1 && !book.started) return 'unread';
+        if (book.currentPage >= book.totalPages) return 'completed';
+        return 'reading';
+      },
+      /** 進捗率（0〜100） */
+      getProgressPercent(book) {
+        if (!book.totalPages) return 0;
+        if (!book.started && book.currentPage <= 1) return 0;
+        return Math.min(100, Math.round((book.currentPage / book.totalPages) * 100));
+      },
+      /** 安全なlocalStorage読み書き */
+      savePref(key, value) {
+        try {
+          localStorage.setItem('mangavault_' + key, JSON.stringify(value));
+        } catch (e) {
+          console.warn('localStorage保存失敗:', e);
+        }
+      },
+      loadPref(key, fallback) {
+        try {
+          const raw = localStorage.getItem('mangavault_' + key);
+          return raw !== null ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+    };
+
+    /** トースト通知を表示（alert不使用） */
+    function showToast(message, type = 'info', duration = 3000) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const styles = {
+        info: 'bg-library-900 text-white border-slate-700',
+        success: 'bg-emerald-950/95 text-emerald-100 border-emerald-500/40',
+        warning: 'bg-amber-950/95 text-amber-100 border-amber-500/40',
+        error: 'bg-rose-950/95 text-rose-100 border-rose-500/40'
+      };
+      el.className = `pointer-events-auto rounded-2xl border px-4 py-3 text-xs sm:text-sm font-medium shadow-2xl backdrop-blur-md transition-all duration-250 transform translate-y-2 opacity-0 ${styles[type] || styles.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      requestAnimationFrame(() => {
+        el.classList.remove('translate-y-2', 'opacity-0');
+      });
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 260);
+      }, duration);
+    }
+
+    /** カスタム確認モーダル（confirm不使用、Promiseベース） */
+    function showConfirm({ title = '確認', message = '', okText = '削除する', okClass = 'bg-rose-600 hover:bg-rose-500' }) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById('confirm-modal');
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-message').textContent = message;
+        const okBtn = document.getElementById('confirm-ok-btn');
+        const cancelBtn = document.getElementById('confirm-cancel-btn');
+        okBtn.textContent = okText;
+        okBtn.className = `flex-1 py-2.5 rounded-xl text-white text-xs sm:text-sm font-bold shadow transition ${okClass}`;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        const cleanup = (result) => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          okBtn.removeEventListener('click', onOk);
+          cancelBtn.removeEventListener('click', onCancel);
+          modal.removeEventListener('click', onBackdrop);
+          resolve(result);
+        };
+        const onOk = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+        const onBackdrop = (e) => { if (e.target === modal) cleanup(false); };
+
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+        modal.addEventListener('click', onBackdrop);
+      });
+    }
+
+    // =========================================================================
+    // 2. StorageManager (IndexedDB + メモリフォールバック)
+    // =========================================================================
+    const StorageManager = {
+      db: null,
+      usingFallback: false,
+      memoryBooks: new Map(),
+      memoryFiles: new Map(),
+
+      async init() {
+        if (!('indexedDB' in window)) {
+          this.usingFallback = true;
+          return;
+        }
+        try {
+          this.db = await new Promise((resolve, reject) => {
+            const req = indexedDB.open('MangaVaultDB', 1);
+            req.onupgradeneeded = (e) => {
+              const db = e.target.result;
+              if (!db.objectStoreNames.contains('books')) {
+                db.createObjectStore('books', { keyPath: 'id' });
+              }
+              if (!db.objectStoreNames.contains('files')) {
+                db.createObjectStore('files', { keyPath: 'id' });
+              }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+        } catch (err) {
+          console.warn('IndexedDBが利用できないためメモリモードで動作します:', err);
+          this.usingFallback = true;
+        }
+      },
+
+      async getAllBooks() {
+        if (this.usingFallback) return Array.from(this.memoryBooks.values());
+        return new Promise((resolve, reject) => {
+          const tx = this.db.transaction('books', 'readonly');
+          const req = tx.objectStore('books').getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+      },
+
+      async saveBook(book) {
+        if (this.usingFallback) {
+          this.memoryBooks.set(book.id, { ...book });
+          return;
+        }
+        return new Promise((resolve, reject) => {
+          const tx = this.db.transaction('books', 'readwrite');
+          tx.objectStore('books').put(book);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      },
+
+      async saveFileBuffer(id, arrayBuffer) {
+        if (this.usingFallback) {
+          this.memoryFiles.set(id, arrayBuffer);
+          return;
+        }
+        return new Promise((resolve, reject) => {
+          const tx = this.db.transaction('files', 'readwrite');
+          tx.objectStore('files').put({ id, buffer: arrayBuffer });
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      },
+
+      async getFileBuffer(id) {
+        if (this.usingFallback) return this.memoryFiles.get(id) || null;
+        return new Promise((resolve, reject) => {
+          const tx = this.db.transaction('files', 'readonly');
+          const req = tx.objectStore('files').get(id);
+          req.onsuccess = () => resolve(req.result ? req.result.buffer : null);
+          req.onerror = () => reject(req.error);
+        });
+      },
+
+      async deleteBook(id) {
+        if (this.usingFallback) {
+          this.memoryBooks.delete(id);
+          this.memoryFiles.delete(id);
+          return;
+        }
+        return new Promise((resolve, reject) => {
+          const tx = this.db.transaction(['books', 'files'], 'readwrite');
+          tx.objectStore('books').delete(id);
+          tx.objectStore('files').delete(id);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      },
+
+      async clearAll() {
+        if (this.usingFallback) {
+          this.memoryBooks.clear();
+          this.memoryFiles.clear();
+          return;
+        }
+        return new Promise((resolve, reject) => {
+          const tx = this.db.transaction(['books', 'files'], 'readwrite');
+          tx.objectStore('books').clear();
+          tx.objectStore('files').clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+      }
+    };
+
+    // =========================================================================
+    // 3. SampleMangaGenerator (オリジナル漫画のCanvasプロシージャル描画)
+    //    手元にPDFがなくても右開き・見開き・縦スクロールを即体験可能！
+    // =========================================================================
+    const SampleMangaGenerator = {
+      /** スクリーントーン風の網点パターンを描画 */
+      drawHalftone(ctx, x, y, w, h, step = 10, r = 1.6, color = 'rgba(20,24,35,0.16)') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        ctx.fillStyle = color;
+        for (let py = y; py < y + h; py += step) {
+          const offset = ((Math.floor(py / step)) % 2) * (step / 2);
+          for (let px = x + offset; px < x + w; px += step) {
+            ctx.beginPath();
+            ctx.arc(px, py, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      },
+
+      /** 漫画風のフキダシを描画（縦書き対応） */
+      drawBubble(ctx, cx, cy, rx, ry, text, tailDir = null, fontSize = 24) {
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 4;
+
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // しっぽ
+        if (tailDir) {
+          ctx.beginPath();
+          const tx = cx + tailDir.x;
+          const ty = cy + tailDir.y;
+          const ax = cx + tailDir.x * 0.45 - tailDir.y * 0.12;
+          const ay = cy + tailDir.y * 0.45 + tailDir.x * 0.12;
+          const bx = cx + tailDir.x * 0.45 + tailDir.y * 0.12;
+          const by = cy + tailDir.y * 0.45 - tailDir.x * 0.12;
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(tx, ty);
+          ctx.lineTo(bx, by);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // 接続線を白で塗りつぶす
+          ctx.beginPath();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 6;
+          ctx.moveTo(ax * 0.96 + cx * 0.04, ay * 0.96 + cy * 0.04);
+          ctx.lineTo(bx * 0.96 + cx * 0.04, by * 0.96 + cy * 0.04);
+          ctx.stroke();
+        }
+
+        // 縦書きテキスト描画（改行＝右の列から左の列へ）
+        ctx.fillStyle = '#111827';
+        ctx.font = `700 ${fontSize}px "Noto Sans JP", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const cols = text.split('\n');
+        const colSpacing = fontSize * 1.25;
+        const startX = cx + ((cols.length - 1) * colSpacing) / 2;
+
+        cols.forEach((col, ci) => {
+          const chars = Array.from(col);
+          const charSpacing = fontSize * 1.08;
+          const startY = cy - ((chars.length - 1) * charSpacing) / 2;
+          chars.forEach((ch, ri) => {
+            const x = startX - ci * colSpacing;
+            const y = startY + ri * charSpacing;
+            // 長音符や括弧を縦書き用に軽く回転
+            if (ch === 'ー' || ch === '…' || ch === '〜') {
+              ctx.save();
+              ctx.translate(x, y);
+              ctx.rotate(Math.PI / 2);
+              ctx.fillText(ch, 0, 0);
+              ctx.restore();
+            } else {
+              ctx.fillText(ch, x, y);
+            }
+          });
+        });
+        ctx.restore();
+      },
+
+      /** 集中線 */
+      drawSpeedLines(ctx, cx, cy, outerR, innerR, count = 48, color = 'rgba(17,24,39,0.22)') {
+        ctx.save();
+        ctx.strokeStyle = color;
+        for (let i = 0; i < count; i++) {
+          const a = (Math.PI * 2 * i) / count + (Math.sin(i * 12.9) * 0.03);
+          const rIn = innerR + (Math.abs(Math.cos(i * 7.3)) * 55);
+          ctx.lineWidth = (i % 3 === 0) ? 3.5 : 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
+          ctx.lineTo(cx + Math.cos(a) * outerR, cy + Math.sin(a) * outerR);
+          ctx.stroke();
+        }
+        ctx.restore();
+      },
+
+      /** 星を描画 */
+      drawStar(ctx, cx, cy, spikes, outerR, innerR, fill) {
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const r = i % 2 === 0 ? outerR : innerR;
+          const a = (i * Math.PI) / spikes - Math.PI / 2;
+          if (i === 0) ctx.moveTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+          else ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.restore();
+      },
+
+      /** 黒猫キャラクターのシルエット */
+      drawCat(ctx, cx, cy, scale = 1, color = '#111827', eyeColor = '#fbbf24') {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = color;
+        // しっぽ
+        ctx.beginPath();
+        ctx.moveTo(25, 45);
+        ctx.bezierCurveTo(95, 45, 98, -25, 65, -30);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        // 体
+        ctx.beginPath();
+        ctx.ellipse(0, 22, 34, 42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 頭
+        ctx.beginPath();
+        ctx.arc(0, -32, 30, 0, Math.PI * 2);
+        ctx.fill();
+        // 耳
+        ctx.beginPath();
+        ctx.moveTo(-26, -46); ctx.lineTo(-22, -78); ctx.lineTo(-4, -56); ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(26, -46); ctx.lineTo(22, -78); ctx.lineTo(4, -56); ctx.closePath();
+        ctx.fill();
+        // 目
+        ctx.fillStyle = eyeColor;
+        ctx.beginPath(); ctx.ellipse(-11, -34, 6, 7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(11, -34, 6, 7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111827';
+        ctx.beginPath(); ctx.ellipse(-11, -34, 2.2, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(11, -34, 2.2, 5, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      },
+
+      /** ページ番号フッター（ノンブル） */
+      drawPageNum(ctx, w, h, pageNum, darkBg = false) {
+        ctx.save();
+        ctx.font = '600 18px "Inter", sans-serif';
+        ctx.fillStyle = darkBg ? 'rgba(255,255,255,0.6)' : 'rgba(17,24,39,0.5)';
+        ctx.textAlign = 'center';
+        ctx.fillText(`- ${pageNum} -`, w / 2, h - 24);
+        ctx.restore();
+      },
+
+      /** コマ枠を描くヘルパー */
+      drawPanel(ctx, x, y, w, h, drawFn, bg = '#ffffff') {
+        ctx.save();
+        ctx.fillStyle = bg;
+        ctx.fillRect(x, y, w, h);
+        ctx.beginPath();
+        ctx.rect(x, y, w, h);
+        ctx.clip();
+        if (drawFn) drawFn(ctx, x, y, w, h);
+        ctx.restore();
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(x, y, w, h);
+      },
+
+      /** サンプル作品1: 「星屑カフェの夜」(8ページ・右開き) */
+      renderStarCafePage(pageNum, canvas, scale = 1) {
+        const W = 800, H = 1130;
+        canvas.width = Math.round(W * scale);
+        canvas.height = Math.round(H * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(scale, scale);
+
+        if (pageNum === 1) {
+          // 表紙
+          const grad = ctx.createLinearGradient(0, 0, 0, H);
+          grad.addColorStop(0, '#0f172a');
+          grad.addColorStop(0.55, '#1e293b');
+          grad.addColorStop(1, '#312e81');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, W, H);
+          this.drawHalftone(ctx, 0, 560, W, 570, 14, 2.2, 'rgba(251,191,36,0.12)');
+          // 三日月
+          ctx.fillStyle = '#fde68a';
+          ctx.beginPath(); ctx.arc(600, 230, 110, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#151e34';
+          ctx.beginPath(); ctx.arc(560, 200, 96, 0, Math.PI * 2); ctx.fill();
+          // 星空
+          for (let i = 0; i < 42; i++) {
+            const sx = (i * 197 + 50) % W;
+            const sy = (i * 131 + 40) % 720;
+            this.drawStar(ctx, sx, sy, 4, (i % 4 === 0 ? 12 : 5), 2, i % 3 === 0 ? '#fde68a' : '#e0f2fe');
+          }
+          // 丘とカフェの灯り
+          ctx.fillStyle = '#090d16';
+          ctx.beginPath();
+          ctx.moveTo(0, 820);
+          ctx.quadraticCurveTo(400, 720, W, 860);
+          ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath(); ctx.fill();
+          // カフェ建物
+          ctx.fillStyle = '#1f2937';
+          ctx.fillRect(220, 690, 320, 190);
+          ctx.beginPath(); ctx.moveTo(190, 690); ctx.lineTo(380, 595); ctx.lineTo(570, 690); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#fbbf24';
+          ctx.shadowColor = '#fbbf24'; ctx.shadowBlur = 35;
+          ctx.fillRect(265, 745, 95, 75);
+          ctx.fillRect(400, 745, 95, 75);
+          ctx.shadowBlur = 0;
+          // 看板コーヒーカップ
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(380, 665, 22, 0, Math.PI); ctx.fill();
+          ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(372, 650); ctx.quadraticCurveTo(366, 635, 376, 625); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(388, 650); ctx.quadraticCurveTo(382, 635, 392, 625); ctx.stroke();
+          // 猫
+          this.drawCat(ctx, 640, 855, 1.05, '#0b0e14', '#fde68a');
+          // タイトルロゴ
+          ctx.fillStyle = 'rgba(251,191,36,0.9)';
+          ctx.font = '700 22px "Inter", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('ORIGINAL SAMPLE MANGA  •  VOL.01', W / 2, 120);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 84px "Noto Sans JP", sans-serif';
+          ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 18;
+          ctx.fillText('星屑カフェ', W / 2, 240);
+          ctx.fillText('の夜', W / 2 - 40, 340);
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#fbbf24';
+          ctx.font = '700 26px "Noto Sans JP", sans-serif';
+          ctx.fillText('作・MangaVault 編集部', W / 2, 1020);
+          ctx.font = '600 18px "Noto Sans JP", sans-serif';
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.fillText('右開き・見開き対応サンプル（全8ページ）', W / 2, 1065);
+        } else if (pageNum === 2) {
+          ctx.fillStyle = '#fffdf8'; ctx.fillRect(0, 0, W, H);
+          this.drawPanel(ctx, 48, 52, 704, 480, (c, x, y, w, h) => {
+            const g = c.createLinearGradient(0, y, 0, y + h);
+            g.addColorStop(0, '#1e1b4b'); g.addColorStop(1, '#4c1d95');
+            c.fillStyle = g; c.fillRect(x, y, w, h);
+            this.drawHalftone(c, x, y + 260, w, 220, 12, 2, 'rgba(255,255,255,0.08)');
+            for (let i = 0; i < 24; i++) {
+              this.drawStar(c, x + ((i * 89) % w), y + ((i * 61) % 300), 4, 8, 3, '#fde68a');
+            }
+            c.fillStyle = '#ffffff';
+            c.font = '700 34px "Noto Sans JP", sans-serif';
+            c.fillText('坂をのぼりきった先に', x + 360, y + 140);
+            c.fillText('その店は、夜だけ開く。', x + 300, y + 200);
+            // ランプ
+            c.fillStyle = '#fbbf24'; c.shadowColor = '#fbbf24'; c.shadowBlur = 24;
+            c.beginPath(); c.arc(x + 150, y + 360, 26, 0, Math.PI * 2); c.fill();
+            c.shadowBlur = 0;
+            c.fillStyle = '#0f172a'; c.fillRect(x + 144, y + 384, 12, 100);
+          });
+          this.drawPanel(ctx, 408, 560, 344, 490, (c, x, y, w, h) => {
+            this.drawHalftone(c, x, y, w, h, 10, 1.5, 'rgba(15,23,42,0.12)');
+            c.fillStyle = '#111827';
+            c.font = '900 44px "Noto Sans JP", sans-serif';
+            c.fillText('カラン…', x + 150, y + 110);
+            c.fillStyle = '#92400e';
+            c.fillRect(x + 90, y + 190, 160, 280);
+            c.fillStyle = '#fde68a';
+            c.fillRect(x + 115, y + 225, 110, 120);
+            this.drawBubble(c, x + 235, y + 365, 76, 98, '今夜も\nいい星だ', { x: -55, y: -35 }, 22);
+          });
+          this.drawPanel(ctx, 48, 560, 336, 490, (c, x, y, w, h) => {
+            c.fillStyle = '#fef3c7'; c.fillRect(x, y, w, h);
+            this.drawCat(c, x + 170, y + 340, 1.35, '#1e293b', '#fbbf24');
+            this.drawBubble(c, x + 140, y + 140, 92, 92, 'ニャー', { x: 22, y: 110 }, 28);
+          });
+          this.drawPageNum(ctx, W, H, pageNum);
+        } else if (pageNum === 3) {
+          ctx.fillStyle = '#fffdf8'; ctx.fillRect(0, 0, W, H);
+          this.drawPanel(ctx, 48, 52, 704, 340, (c, x, y, w, h) => {
+            this.drawSpeedLines(c, x + 350, y + 170, 500, 160, 44, 'rgba(30,41,59,0.16)');
+            this.drawBubble(c, x + 540, y + 165, 115, 128, 'おつかれさま\n旅の人。\n温かいの一杯\nどうだい？', { x: -90, y: 30 }, 22);
+            // カップ
+            c.fillStyle = '#f59e0b';
+            c.beginPath(); c.arc(x + 240, y + 220, 72, 0, Math.PI); c.fill();
+            c.fillStyle = '#3f2e21';
+            c.beginPath(); c.ellipse(x + 240, y + 220, 72, 18, 0, 0, Math.PI * 2); c.fill();
+            // 湯気
+            c.strokeStyle = '#64748b'; c.lineWidth = 6; c.lineCap = 'round';
+            c.beginPath(); c.moveTo(x + 215, y + 185); c.bezierCurveTo(x + 195, y + 135, x + 235, y + 100, x + 215, y + 60); c.stroke();
+            c.beginPath(); c.moveTo(x + 265, y + 185); c.bezierCurveTo(x + 245, y + 135, x + 285, y + 100, x + 265, y + 60); c.stroke();
+          });
+          this.drawPanel(ctx, 48, 420, 704, 630, (c, x, y, w, h) => {
+            const g = c.createRadialGradient(x + 350, y + 280, 40, x + 350, y + 280, 460);
+            g.addColorStop(0, '#fef08a'); g.addColorStop(0.5, '#f59e0b'); g.addColorStop(1, '#1e293b');
+            c.fillStyle = g; c.fillRect(x, y, w, h);
+            c.fillStyle = '#111827';
+            c.font = '900 58px "Noto Sans JP", sans-serif';
+            c.fillText('ふわぁっ…', x + 70, y + 120);
+            this.drawStar(c, x + 350, y + 285, 5, 110, 45, 'rgba(255,255,255,0.92)');
+            this.drawStar(c, x + 200, y + 400, 4, 34, 12, '#fef9c3');
+            this.drawStar(c, x + 520, y + 210, 4, 42, 15, '#fef9c3');
+            this.drawBubble(c, x + 550, y + 470, 120, 118, 'これぞ当店\n名物。\n流れ星ラテ\nだよ。', { x: -110, y: -70 }, 24);
+          });
+          this.drawPageNum(ctx, W, H, pageNum);
+        } else if (pageNum === 4 || pageNum === 5) {
+          // 4-5は見開きで夜空の繋がった演出！
+          const isLeft = pageNum === 5;
+          const grad = ctx.createLinearGradient(0, 0, 0, H);
+          grad.addColorStop(0, '#090d1a'); grad.addColorStop(0.6, '#1d2654'); grad.addColorStop(1, '#3b2c68');
+          ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+          // 見開きの大きな天の川帯
+          ctx.save();
+          ctx.strokeStyle = 'rgba(253,230,138,0.22)';
+          ctx.lineWidth = 170;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          if (isLeft) {
+            ctx.moveTo(-40, 880); ctx.quadraticCurveTo(450, 520, 860, 420);
+          } else {
+            ctx.moveTo(-60, 420); ctx.quadraticCurveTo(360, 340, 860, 120);
+          }
+          ctx.stroke();
+          ctx.restore();
+          for (let i = 0; i < 65; i++) {
+            const sx = (i * 173 + pageNum * 41) % W;
+            const sy = (i * 127 + pageNum * 29) % (H - 120);
+            this.drawStar(ctx, sx, sy, 4, (i % 5 === 0 ? 15 : 5), 2, i % 3 === 0 ? '#fde68a' : '#dbeafe');
+          }
+          if (!isLeft) {
+            this.drawBubble(ctx, 520, 260, 130, 140, '見開き表示に\nすると…\nほら、空が\nひとつに\nつながる！', null, 24);
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.font = '700 26px "Noto Sans JP", sans-serif';
+            ctx.fillText('右ページ（4P）', 40, H - 65);
+          } else {
+            this.drawCat(ctx, 320, 840, 1.8, '#070a12', '#fde68a');
+            this.drawBubble(ctx, 250, 280, 120, 130, 'これが\n漫画リーダー\nの醍醐味だね', null, 24);
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            ctx.font = '700 26px "Noto Sans JP", sans-serif';
+            ctx.fillText('左ページ（5P）', 560, H - 65);
+          }
+          this.drawPageNum(ctx, W, H, pageNum, true);
+        } else if (pageNum === 6) {
+          ctx.fillStyle = '#fffdf8'; ctx.fillRect(0, 0, W, H);
+          this.drawPanel(ctx, 48, 52, 704, 490, (c, x, y, w, h) => {
+            this.drawHalftone(c, x, y, w, h, 12, 1.6, 'rgba(30,41,59,0.1)');
+            c.fillStyle = '#1e293b';
+            c.beginPath(); c.arc(x + 250, y + 290, 145, 0, Math.PI * 2); c.fill();
+            c.fillStyle = '#fef08a';
+            c.beginPath(); c.arc(x + 250, y + 290, 118, 0, Math.PI * 2); c.fill();
+            // 時計の針
+            c.strokeStyle = '#111827'; c.lineWidth = 8; c.lineCap = 'round';
+            c.beginPath(); c.moveTo(x + 250, y + 290); c.lineTo(x + 250, y + 205); c.stroke();
+            c.beginPath(); c.moveTo(x + 250, y + 290); c.lineTo(x + 305, y + 290); c.stroke();
+            this.drawBubble(c, x + 530, y + 230, 115, 130, 'そろそろ\n夜明け前の\n時間だね。', { x: -100, y: 40 }, 24);
+          });
+          this.drawPanel(ctx, 48, 570, 704, 480, (c, x, y, w, h) => {
+            const g = c.createLinearGradient(0, y, 0, y + h);
+            g.addColorStop(0, '#312e81'); g.addColorStop(0.6, '#c084fc'); g.addColorStop(1, '#fdba74');
+            c.fillStyle = g; c.fillRect(x, y, w, h);
+            this.drawCat(c, x + 190, y + 320, 1.25, '#0f172a', '#fde68a');
+            this.drawBubble(c, x + 500, y + 210, 135, 115, '明日を\nがんばる\nあなたへ。', null, 24);
+          });
+          this.drawPageNum(ctx, W, H, pageNum);
+        } else if (pageNum === 7) {
+          ctx.fillStyle = '#fffdf8'; ctx.fillRect(0, 0, W, H);
+          this.drawPanel(ctx, 48, 52, 704, 650, (c, x, y, w, h) => {
+            const g = c.createLinearGradient(0, y, 0, y + h);
+            g.addColorStop(0, '#bae6fd'); g.addColorStop(1, '#fef3c7');
+            c.fillStyle = g; c.fillRect(x, y, w, h);
+            c.fillStyle = '#f59e0b';
+            c.beginPath(); c.arc(x + 352, y + 480, 160, 0, Math.PI * 2); c.fill();
+            this.drawSpeedLines(c, x + 352, y + 480, 560, 210, 36, 'rgba(245,158,11,0.3)');
+            this.drawBubble(c, x + 540, y + 210, 115, 125, 'また\n眠れない夜に\nおいでよ！', null, 24);
+          });
+          this.drawPanel(ctx, 48, 730, 704, 320, (c, x, y, w, h) => {
+            this.drawHalftone(c, x, y, w, h, 8, 1.3, 'rgba(15,23,42,0.08)');
+            c.fillStyle = '#111827';
+            c.font = '900 54px "Noto Sans JP", sans-serif';
+            c.textAlign = 'center';
+            c.fillText('〜 終 〜', x + w / 2, y + 145);
+            c.font = '600 22px "Noto Sans JP", sans-serif';
+            c.fillStyle = '#475569';
+            c.fillText('右下の設定から縦スクロールや色温度フィルターも試してみよう', x + w / 2, y + 225);
+          });
+          this.drawPageNum(ctx, W, H, pageNum);
+        } else {
+          // 8P 奥付・裏表紙
+          ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, W, H);
+          ctx.strokeStyle = 'rgba(251,191,36,0.4)'; ctx.lineWidth = 4;
+          ctx.strokeRect(60, 60, W - 120, H - 120);
+          this.drawStar(ctx, W / 2, 340, 5, 65, 28, '#fbbf24');
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.font = '900 42px "Noto Sans JP", sans-serif';
+          ctx.fillText('星屑カフェの夜', W / 2, 490);
+          ctx.fillStyle = '#94a3b8';
+          ctx.font = '500 22px "Noto Sans JP", sans-serif';
+          ctx.fillText('MangaVault オリジナルサンプル漫画 Vol.1', W / 2, 560);
+          ctx.fillText('発行日: 2026年', W / 2, 620);
+          ctx.fillText('お好みのPDFファイルをドラッグ＆ドロップして', W / 2, 740);
+          ctx.fillText('あなただけの漫画図書館を作ってみてください。', W / 2, 785);
+          this.drawPageNum(ctx, W, H, pageNum, true);
+        }
+        ctx.restore();
+      },
+
+      /** サンプル作品2: 「黒猫と小さな図書館」(6ページ・左開きお試し) */
+      renderCatLibraryPage(pageNum, canvas, scale = 1) {
+        const W = 800, H = 1130;
+        canvas.width = Math.round(W * scale);
+        canvas.height = Math.round(H * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.scale(scale, scale);
+
+        if (pageNum === 1) {
+          const g = ctx.createLinearGradient(0, 0, 0, H);
+          g.addColorStop(0, '#14532d'); g.addColorStop(0.55, '#064e3b'); g.addColorStop(1, '#022c22');
+          ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+          // 本棚背景
+          for (let row = 0; row < 5; row++) {
+            const ry = 420 + row * 125;
+            ctx.fillStyle = 'rgba(0,0,0,0.32)';
+            ctx.fillRect(40, ry, W - 80, 14);
+            for (let b = 0; b < 14; b++) {
+              const bx = 55 + b * 50;
+              const bh = 70 + ((b * 17 + row * 23) % 35);
+              ctx.fillStyle = ['#b45309', '#991b1b', '#1d4ed8', '#a16207', '#4338ca'][(b + row) % 5];
+              ctx.fillRect(bx, ry - bh, 38, bh);
+            }
+          }
+          // ランプ光
+          const rg = ctx.createRadialGradient(400, 320, 20, 400, 320, 320);
+          rg.addColorStop(0, 'rgba(254,240,138,0.45)'); rg.addColorStop(1, 'rgba(254,240,138,0)');
+          ctx.fillStyle = rg; ctx.fillRect(0, 0, W, 650);
+          this.drawCat(ctx, 400, 860, 1.5, '#090d16', '#86efac');
+          ctx.fillStyle = '#fde68a';
+          ctx.textAlign = 'center';
+          ctx.font = '700 22px "Inter", sans-serif';
+          ctx.fillText('SAMPLE BOOKLET  •  LTR / VERTICAL', W / 2, 115);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 72px "Noto Sans JP", sans-serif';
+          ctx.fillText('黒猫と小さな', W / 2, 225);
+          ctx.fillText('図書館', W / 2, 315);
+          ctx.fillStyle = '#a7f3d0';
+          ctx.font = '600 22px "Noto Sans JP", sans-serif';
+          ctx.fillText('全6ページ / ショートストーリー', W / 2, 1050);
+        } else {
+          const colors = ['#ecfdf5', '#fef3c7', '#e0e7ff', '#fce7f3', '#f1f5f9'];
+          const titles = ['', '', '第1章: しおりの魔法', '第2章: ページをめくる音', '第3章: 眠らない本棚', 'エピローグ'];
+          const texts = [
+            '', '',
+            'しおりボタン（Bキー）を押すと\nいつでも好きな場面に戻れます。',
+            '左開き設定では、画面の右側を\nタップすると次のページへ進みます。',
+            'サムネイル一覧ドロワーから\n全ページを一覧表示できます。',
+            'お読みいただき\nありがとうございました！'
+          ];
+          ctx.fillStyle = colors[(pageNum - 2) % colors.length];
+          ctx.fillRect(0, 0, W, H);
+          this.drawHalftone(ctx, 0, 0, W, H, 16, 1.6, 'rgba(15,23,42,0.06)');
+          this.drawPanel(ctx, 56, 70, 688, 960, (c, x, y, w, h) => {
+            c.fillStyle = '#ffffff'; c.fillRect(x, y, w, h);
+            c.fillStyle = '#065f46';
+            c.fillRect(x, y, w, 120);
+            c.fillStyle = '#ffffff';
+            c.font = '900 40px "Noto Sans JP", sans-serif';
+            c.textAlign = 'center';
+            c.fillText(titles[pageNum], x + w / 2, y + 76);
+
+            this.drawCat(c, x + w / 2, y + 420, 1.65, '#1e293b', '#34d399');
+
+            const lines = texts[pageNum].split('\n');
+            c.fillStyle = '#1e293b';
+            c.font = '700 32px "Noto Sans JP", sans-serif';
+            lines.forEach((line, idx) => {
+              c.fillText(line, x + w / 2, y + 660 + idx * 56);
+            });
+            c.font = '600 24px "Inter", sans-serif';
+            c.fillStyle = '#64748b';
+            c.fillText(`PAGE ${pageNum} / 6`, x + w / 2, y + 860);
+          });
+          this.drawPageNum(ctx, W, H, pageNum);
+        }
+        ctx.restore();
+      },
+
+      /** 初期登録するサンプルメタデータ一覧を生成 */
+      createSampleBooks() {
+        const c1 = document.createElement('canvas');
+        this.renderStarCafePage(1, c1, 0.35);
+        const c2 = document.createElement('canvas');
+        this.renderCatLibraryPage(1, c2, 0.35);
+        const now = Date.now();
+        return [
+          {
+            id: 'sample_star_cafe',
+            title: '星屑カフェの夜（サンプル）',
+            author: 'MangaVault 編集部',
+            tags: ['サンプル', 'ファンタジー', '癒やし'],
+            notes: '右開き・見開き表示（表紙単独ON）のテストに最適なサンプル漫画です。4-5ページ目が見開きで繋がります！',
+            fileName: 'sample_starcafe.virtual',
+            fileSize: 0,
+            totalPages: 8,
+            currentPage: 1,
+            started: false,
+            direction: 'rtl',
+            favorite: true,
+            bookmarks: [4],
+            isSample: 'starCafe',
+            coverDataUrl: c1.toDataURL('image/jpeg', 0.82),
+            addedAt: now - 10000,
+            lastReadAt: now - 5000
+          },
+          {
+            id: 'sample_cat_library',
+            title: '黒猫と小さな図書館（サンプル）',
+            author: 'MangaVault 編集部',
+            tags: ['サンプル', '日常', '動物'],
+            notes: '左開き・縦スクロール表示・しおり機能のテスト向け小冊子です。',
+            fileName: 'sample_catlib.virtual',
+            fileSize: 0,
+            totalPages: 6,
+            currentPage: 1,
+            started: false,
+            direction: 'ltr',
+            favorite: false,
+            bookmarks: [],
+            isSample: 'catLibrary',
+            coverDataUrl: c2.toDataURL('image/jpeg', 0.82),
+            addedAt: now - 20000,
+            lastReadAt: 0
+          }
+        ];
+      }
+    };
+
+    // =========================================================================
+    // 4. PDFEngine (PDFドキュメントのキャッシュとキャンセル可能な高DPI描画)
+    // =========================================================================
+    const PDFEngine = {
+      docsCache: new Map(), // bookId -> PDFDocumentProxy
+      renderTasks: new WeakMap(), // canvas -> active PDFRenderTask
+
+      /** PDFバイナリを読み込む（ワーカー失敗時のフォールバック付き） */
+      async loadPdfFromBuffer(arrayBuffer) {
+        if (!window.pdfjsLib) {
+          throw new Error('PDF.jsライブラリが読み込まれていません。ネットワーク接続を確認してください。');
+        }
+        // detached ArrayBufferエラーを防ぐため必ずコピーを渡す
+        const data = new Uint8Array(arrayBuffer.slice(0));
+        try {
+          return await window.pdfjsLib.getDocument({ data }).promise;
+        } catch (err) {
+          console.warn('標準ワーカーでのPDF読み込みに失敗。互換モードで再試行します:', err);
+          const dataFallback = new Uint8Array(arrayBuffer.slice(0));
+          return await window.pdfjsLib.getDocument({ data: dataFallback, disableWorker: true }).promise;
+        }
+      },
+
+      /** 書籍に対応するPDFドキュメントを取得（キャッシュ利用） */
+      async getDocument(book) {
+        if (book.isSample) return null; // サンプル漫画はCanvas描画
+        if (this.docsCache.has(book.id)) return this.docsCache.get(book.id);
+        const buf = await StorageManager.getFileBuffer(book.id);
+        if (!buf) throw new Error('PDFデータが見つかりませんでした。再登録してください。');
+        const doc = await this.loadPdfFromBuffer(buf);
+        this.docsCache.set(book.id, doc);
+        return doc;
+      },
+
+      /** 表紙サムネイル（DataURL）をPDFドキュメントから生成 */
+      async generateCoverThumbnail(pdfDoc, targetWidth = 320) {
+        const page = await pdfDoc.getPage(1);
+        const vp0 = page.getViewport({ scale: 1 });
+        const scale = targetWidth / vp0.width;
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        return canvas.toDataURL('image/jpeg', 0.8);
+      },
+
+      /** 指定ページの元サイズ（scale=1）を取得 */
+      async getPageBaseSize(book, pageNum) {
+        if (book.isSample) return { width: 800, height: 1130 };
+        const doc = await this.getDocument(book);
+        const page = await doc.getPage(pageNum);
+        const vp = page.getViewport({ scale: 1 });
+        return { width: vp.width, height: vp.height };
+      },
+
+      /** Canvasへページを描画（既存タスクをキャンセルして競合防止） */
+      async renderPageToCanvas(book, pageNum, canvas, displayWidth, displayHeight) {
+        // 前回の未完了レンダリングがあればキャンセル
+        const prevTask = this.renderTasks.get(canvas);
+        if (prevTask) {
+          try { prevTask.cancel(); } catch (_) {}
+          this.renderTasks.delete(canvas);
+        }
+
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        if (book.isSample) {
+          canvas.style.width = `${Math.round(displayWidth)}px`;
+          canvas.style.height = `${Math.round(displayHeight)}px`;
+          const scale = (displayWidth / 800) * dpr;
+          if (book.isSample === 'starCafe') {
+            SampleMangaGenerator.renderStarCafePage(pageNum, canvas, scale);
+          } else {
+            SampleMangaGenerator.renderCatLibraryPage(pageNum, canvas, scale);
+          }
+          return;
+        }
+
+        const doc = await this.getDocument(book);
+        const page = await doc.getPage(pageNum);
+        const baseVp = page.getViewport({ scale: 1 });
+        const renderScale = (displayWidth / baseVp.width) * dpr;
+        const viewport = page.getViewport({ scale: renderScale });
+
+        canvas.width = Math.round(viewport.width);
+        canvas.height = Math.round(viewport.height);
+        canvas.style.width = `${Math.round(displayWidth)}px`;
+        canvas.style.height = `${Math.round(displayHeight)}px`;
+
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const task = page.render({ canvasContext: ctx, viewport });
+        this.renderTasks.set(canvas, task);
+        try {
+          await task.promise;
+        } catch (err) {
+          // キャンセル時は正常なので無視
+          if (err && err.name === 'RenderingCancelledException') return;
+          throw err;
+        } finally {
+          if (this.renderTasks.get(canvas) === task) {
+            this.renderTasks.delete(canvas);
+          }
+        }
+      },
+
+      evictCache(bookId) {
+        if (this.docsCache.has(bookId)) {
+          try { this.docsCache.get(bookId).destroy(); } catch (_) {}
+          this.docsCache.delete(bookId);
+        }
+      }
+    };
+
+    // =========================================================================
+    // 5. アプリ全体状態 (AppState)
+    // =========================================================================
+    const AppState = {
+      books: [],
+      filter: 'all', // all | reading | unread | completed | favorites
+      tagFilter: '',
+      searchQuery: '',
+      sortBy: Utils.loadPref('sortBy', 'lastRead'),
+      viewMode: Utils.loadPref('viewMode', 'shelf'), // shelf | grid | list
+      darkMode: Utils.loadPref('darkMode', true),
+
+      // リーダー状態
+      reader: {
+        active: false,
+        book: null,
+        currentPage: 1,
+        layout: Utils.loadPref('reader_layout', 'spread'), // single | spread
+        coverAlone: Utils.loadPref('reader_coverAlone', true),
+        gutterShadow: Utils.loadPref('reader_gutterShadow', true),
+        fitMode: Utils.loadPref('reader_fitMode', 'page'), // page | width
+        zoom: 100,
+        brightness: Utils.loadPref('reader_brightness', 100),
+        sepia: Utils.loadPref('reader_sepia', 0),
+        bgColor: Utils.loadPref('reader_bgColor', '#111318'),
+        hudVisible: true,
+        drawerOpen: false,
+        drawerTab: 'thumbs',
+        verticalObserver: null,
+        isRendering: false,
+        renderSeq: 0
+      }
+    };
+
+    // =========================================================================
+    // 6. ライブラリ表示・管理ロジック (LibraryController)
+    // =========================================================================
+    const LibraryController = {
+      editingBookId: null,
+
+      /** フィルターとソートを適用した蔵書リストを返す */
+      getFilteredBooks() {
+        const q = AppState.searchQuery.trim().toLowerCase();
+        let list = AppState.books.filter((b) => {
+          const st = Utils.getStatus(b);
+          if (AppState.filter === 'reading' && st !== 'reading') return false;
+          if (AppState.filter === 'unread' && st !== 'unread') return false;
+          if (AppState.filter === 'completed' && st !== 'completed') return false;
+          if (AppState.filter === 'favorites' && !b.favorite) return false;
+          if (AppState.tagFilter && !(b.tags || []).includes(AppState.tagFilter)) return false;
+          if (q) {
+            const hay = [b.title, b.author, ...(b.tags || []), b.notes].join(' ').toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        list.sort((a, b) => {
+          switch (AppState.sortBy) {
+            case 'lastRead': return (b.lastReadAt || 0) - (a.lastReadAt || 0) || (b.addedAt || 0) - (a.addedAt || 0);
+            case 'addedDesc': return (b.addedAt || 0) - (a.addedAt || 0);
+            case 'addedAsc': return (a.addedAt || 0) - (b.addedAt || 0);
+            case 'titleAsc': return a.title.localeCompare(b.title, 'ja');
+            case 'progressDesc': return Utils.getProgressPercent(b) - Utils.getProgressPercent(a);
+            default: return 0;
+          }
+        });
+        return list;
+      },
+
+      /** 統計・タグ一覧・再開バナー・蔵書リストをまとめて再描画 */
+      render() {
+        this.renderStats();
+        this.renderContinueBanner();
+        this.renderTagOptions();
+        this.renderBooks();
+      },
+
+      renderStats() {
+        const total = AppState.books.length;
+        const reading = AppState.books.filter((b) => Utils.getStatus(b) === 'reading').length;
+        const completed = AppState.books.filter((b) => Utils.getStatus(b) === 'completed').length;
+        const pagesRead = AppState.books.reduce((sum, b) => sum + (b.started ? b.currentPage : 0), 0);
+        document.getElementById('stat-total-books').textContent = `${total}冊`;
+        document.getElementById('stat-reading-books').textContent = `${reading}冊`;
+        document.getElementById('stat-completed-books').textContent = `${completed}冊`;
+        document.getElementById('stat-pages-read').textContent = `${pagesRead.toLocaleString()}p`;
+      },
+
+      renderContinueBanner() {
+        const banner = document.getElementById('continue-reading-banner');
+        const recent = [...AppState.books]
+          .filter((b) => b.started && b.lastReadAt > 0)
+          .sort((a, b) => b.lastReadAt - a.lastReadAt)[0];
+        if (!recent) {
+          banner.classList.add('hidden');
+          return;
+        }
+        banner.classList.remove('hidden');
+        document.getElementById('continue-cover').src = recent.coverDataUrl || this.fallbackCover(recent.title);
+        document.getElementById('continue-title').textContent = recent.title;
+        const pct = Utils.getProgressPercent(recent);
+        document.getElementById('continue-meta').textContent = `${recent.currentPage} / ${recent.totalPages} ページ (${pct}%) • ${Utils.dirLabel(recent.direction)}`;
+        document.getElementById('continue-open-btn').onclick = () => ReaderController.open(recent.id);
+      },
+
+      renderTagOptions() {
+        const select = document.getElementById('tag-filter-select');
+        const tags = new Set();
+        AppState.books.forEach((b) => (b.tags || []).forEach((t) => tags.add(t)));
+        const current = AppState.tagFilter;
+        select.innerHTML = `<option value="">すべてのタグ</option>` +
+          Array.from(tags).sort((a, b) => a.localeCompare(b, 'ja'))
+            .map((t) => `<option value="${Utils.escapeHtml(t)}" ${t === current ? 'selected' : ''}>#${Utils.escapeHtml(t)}</option>`)
+            .join('');
+      },
+
+      fallbackCover(title) {
+        const txt = encodeURIComponent((title || 'PDF').slice(0, 10));
+        return `https://placehold.co/320x450/1e293b/fbbf24?text=${txt}`;
+      },
+
+      /** 書籍カードHTML（本棚/グリッド共通） */
+      buildBookCardHtml(book, isShelf = false) {
+        const pct = Utils.getProgressPercent(book);
+        const st = Utils.getStatus(book);
+        const cover = book.coverDataUrl || this.fallbackCover(book.title);
+        const shadowClass = AppState.darkMode ? 'manga-cover-shadow' : 'light-cover-shadow';
+        const statusBadge = st === 'completed'
+          ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500 text-white text-[10px] font-bold shadow">読了</span>'
+          : st === 'reading'
+          ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500 text-slate-950 text-[10px] font-bold shadow">${pct}%</span>`
+          : '<span class="px-1.5 py-0.5 rounded-md bg-slate-900/75 text-slate-100 text-[10px] font-semibold backdrop-blur">未読</span>';
+
+        return `
+          <article data-book-id="${Utils.escapeHtml(book.id)}" class="book-card group flex flex-col cursor-pointer select-none ${isShelf ? 'pb-1' : 'rounded-2xl bg-white dark:bg-library-900 border border-slate-200/80 dark:border-slate-800 p-2.5 shadow-sm hover:border-amber-500/50 transition'}">
+            <div class="relative aspect-[3/4.2] w-full rounded-xl overflow-hidden bg-slate-800 ${shadowClass} transition-transform duration-200 group-hover:-translate-y-1.5">
+              <img src="${cover}" alt="${Utils.escapeHtml(book.title)}" loading="lazy"
+                   onerror="this.src='${this.fallbackCover(book.title)}'"
+                   class="w-full h-full object-cover" />
+              <!-- 綴じ目ハイライト -->
+              <div class="pointer-events-none absolute inset-y-0 left-0 w-2.5 bg-gradient-to-r from-black/30 via-white/15 to-transparent"></div>
+
+              <!-- 左上ステータス -->
+              <div class="absolute top-2 left-2 flex items-center gap-1">${statusBadge}</div>
+
+              <!-- 右上お気に入りボタン -->
+              <button data-action="fav" data-book-id="${Utils.escapeHtml(book.id)}" title="お気に入り切替"
+                      class="absolute top-1.5 right-1.5 p-1.5 rounded-full bg-black/50 hover:bg-black/75 backdrop-blur-sm transition ${book.favorite ? 'text-amber-400' : 'text-white/70 opacity-90 sm:opacity-0 group-hover:opacity-100'}">
+                <svg class="w-4 h-4" fill="${book.favorite ? 'currentColor' : 'none'}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+              </button>
+
+              <!-- ホバー時の読むオーバーレイ -->
+              <div class="hidden sm:flex absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition items-center justify-center">
+                <span class="px-3.5 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs shadow-lg flex items-center gap-1">
+                  <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                  ${book.started ? 'つづき' : '読む'}
+                </span>
+              </div>
+
+              <!-- 編集ボタン（右下） -->
+              <button data-action="edit" data-book-id="${Utils.escapeHtml(book.id)}" title="情報を編集"
+                      class="absolute bottom-2 right-1.5 p-1.5 rounded-lg bg-black/60 hover:bg-amber-500 hover:text-slate-950 text-white backdrop-blur-sm transition opacity-90 sm:opacity-0 group-hover:opacity-100">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+              </button>
+
+              <!-- 進捗プログレスバー -->
+              <div class="absolute bottom-0 inset-x-0 h-1.5 bg-black/45">
+                <div class="h-full ${st === 'completed' ? 'bg-emerald-400' : 'bg-amber-400'} transition-all" style="width:${pct}%"></div>
+              </div>
+            </div>
+
+            <div class="mt-2 px-0.5 flex flex-col gap-0.5">
+              <h3 class="text-xs sm:text-sm font-bold leading-snug line-clamp-2 group-hover:text-amber-500 transition">${Utils.escapeHtml(book.title)}</h3>
+              <div class="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 gap-1">
+                <span class="truncate">${Utils.escapeHtml(book.author || Utils.dirLabel(book.direction))}</span>
+                <span class="tabular-nums shrink-0">${book.totalPages}p</span>
+              </div>
+            </div>
+          </article>
+        `;
+      },
+
+      /** 蔵書エリアを描画 */
+      renderBooks() {
+        const container = document.getElementById('library-content');
+        const list = this.getFilteredBooks();
+
+        if (list.length === 0) {
+          const isFiltering = AppState.searchQuery || AppState.filter !== 'all' || AppState.tagFilter;
+          container.innerHTML = `
+            <div class="rounded-3xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 p-10 text-center flex flex-col items-center gap-3">
+              <div class="w-16 h-16 rounded-2xl bg-slate-100 dark:bg-library-850 text-slate-400 flex items-center justify-center">
+                <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/></svg>
+              </div>
+              <p class="text-sm sm:text-base font-bold">${isFiltering ? '条件に一致する漫画が見つかりません' : '本棚はまだ空です'}</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400">${isFiltering ? '検索ワードやフィルターを変更してみてください。' : '右上の「PDFを追加」から漫画を読み込むか、サンプル漫画を試せます。'}</p>
+              <div class="flex items-center gap-2 mt-2">
+                ${isFiltering
+                  ? `<button id="empty-reset-filter" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">フィルターを解除</button>`
+                  : `<button id="empty-add-sample" class="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 font-bold text-xs">サンプル漫画を追加</button>`}
+              </div>
+            </div>
+          `;
+          const rf = document.getElementById('empty-reset-filter');
+          if (rf) rf.onclick = () => {
+            AppState.filter = 'all';
+            AppState.tagFilter = '';
+            AppState.searchQuery = '';
+            document.getElementById('search-input').value = '';
+            document.getElementById('search-clear-btn').classList.add('hidden');
+            this.syncFilterTabStyles();
+            this.render();
+          };
+          const as = document.getElementById('empty-add-sample');
+          if (as) as.onclick = () => this.restoreSamples();
+          return;
+        }
+
+        if (AppState.viewMode === 'list') {
+          container.innerHTML = `
+            <div class="flex flex-col gap-2.5">
+              ${list.map((b) => {
+                const pct = Utils.getProgressPercent(b);
+                const cover = b.coverDataUrl || this.fallbackCover(b.title);
+                return `
+                  <article data-book-id="${Utils.escapeHtml(b.id)}" class="book-card rounded-2xl bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 hover:border-amber-500/50 p-3 flex items-center gap-3.5 cursor-pointer transition shadow-sm">
+                    <img src="${cover}" alt="" class="w-12 h-16 sm:w-14 sm:h-20 object-cover rounded-lg shadow shrink-0 bg-slate-800" />
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-2">
+                        <h3 class="text-sm sm:text-base font-bold truncate">${Utils.escapeHtml(b.title)}</h3>
+                        <span class="hidden sm:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-library-800 text-slate-500 dark:text-slate-300 shrink-0">${Utils.dirLabel(b.direction)}</span>
+                      </div>
+                      <p class="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">${Utils.escapeHtml(b.author || '作者未設定')} • ${b.totalPages}ページ ${(b.tags || []).length ? '• ' + b.tags.map((t) => '#' + Utils.escapeHtml(t)).join(' ') : ''}</p>
+                      <div class="mt-2 flex items-center gap-2">
+                        <div class="flex-1 max-w-xs h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div class="h-full ${pct === 100 ? 'bg-emerald-500' : 'bg-amber-500'}" style="width:${pct}%"></div>
+                        </div>
+                        <span class="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">${b.started ? b.currentPage : 0}/${b.totalPages} (${pct}%)</span>
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button data-action="fav" data-book-id="${Utils.escapeHtml(b.id)}" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 ${b.favorite ? 'text-amber-400' : 'text-slate-400'}">
+                        <svg class="w-4 h-4" fill="${b.favorite ? 'currentColor' : 'none'}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                      </button>
+                      <button data-action="edit" data-book-id="${Utils.escapeHtml(b.id)}" class="p-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-amber-500">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
+                      </button>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          `;
+        } else if (AppState.viewMode === 'grid') {
+          container.innerHTML = `
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4">
+              ${list.map((b) => this.buildBookCardHtml(b, false)).join('')}
+            </div>
+          `;
+        } else {
+          // 本棚モード: 画面幅に応じて段ごとに木製の棚板を表示
+          const cols = window.innerWidth >= 1280 ? 6 : window.innerWidth >= 1024 ? 5 : window.innerWidth >= 768 ? 4 : window.innerWidth >= 640 ? 3 : 2;
+          const rows = [];
+          for (let i = 0; i < list.length; i += cols) rows.push(list.slice(i, i + cols));
+          container.innerHTML = `
+            <div class="flex flex-col gap-7 sm:gap-9">
+              ${rows.map((row) => `
+                <div class="bookshelf-ledge">
+                  <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 sm:gap-6 px-2 sm:px-4 items-end">
+                    ${row.map((b) => this.buildBookCardHtml(b, true)).join('')}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+
+        // カードクリック・クイックボタンイベント
+        container.querySelectorAll('.book-card').forEach((card) => {
+          card.addEventListener('click', (e) => {
+            const actionBtn = e.target.closest('button[data-action]');
+            const bookId = card.dataset.bookId;
+            if (actionBtn) {
+              e.stopPropagation();
+              if (actionBtn.dataset.action === 'fav') this.toggleFavorite(bookId);
+              else if (actionBtn.dataset.action === 'edit') this.openEditModal(bookId);
+              return;
+            }
+            ReaderController.open(bookId);
+          });
+        });
+      },
+
+      syncFilterTabStyles() {
+        document.querySelectorAll('.filter-tab').forEach((btn) => {
+          const active = btn.dataset.filter === AppState.filter;
+          btn.className = active
+            ? 'filter-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-amber-500 text-slate-950 shadow-sm inline-flex items-center gap-1'
+            : 'filter-tab px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition bg-white dark:bg-library-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 inline-flex items-center gap-1';
+        });
+      },
+
+      syncViewModeStyles() {
+        document.querySelectorAll('.view-mode-btn').forEach((btn) => {
+          const active = btn.dataset.view === AppState.viewMode;
+          btn.className = active
+            ? 'view-mode-btn p-1.5 rounded-lg transition bg-amber-500/20 text-amber-600 dark:text-amber-400'
+            : 'view-mode-btn p-1.5 rounded-lg transition text-slate-500 hover:text-slate-700 dark:hover:text-slate-200';
+        });
+      },
+
+      async toggleFavorite(bookId) {
+        const book = AppState.books.find((b) => b.id === bookId);
+        if (!book) return;
+        book.favorite = !book.favorite;
+        await StorageManager.saveBook(book);
+        this.render();
+        showToast(book.favorite ? `「${book.title}」をお気に入りに追加` : 'お気に入りを解除しました', 'info', 1800);
+      },
+
+      /** 複数PDFファイルを取り込む */
+      async importPdfFiles(fileList) {
+        const pdfs = Array.from(fileList).filter((f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+        if (pdfs.length === 0) {
+          showToast('PDFファイルを選択してください。', 'warning');
+          return;
+        }
+
+        const progCard = document.getElementById('upload-progress-card');
+        const progText = document.getElementById('upload-status-text');
+        const progCount = document.getElementById('upload-count-text');
+        const progBar = document.getElementById('upload-progress-bar');
+        progCard.classList.remove('hidden');
+
+        let successCount = 0;
+        for (let i = 0; i < pdfs.length; i++) {
+          const file = pdfs[i];
+          progText.textContent = `解析中: ${file.name.slice(0, 18)}`;
+          progCount.textContent = `${i + 1}/${pdfs.length}`;
+          progBar.style.width = `${Math.round(((i) / pdfs.length) * 100)}%`;
+
+          try {
+            const buffer = await file.arrayBuffer();
+            const pdfDoc = await PDFEngine.loadPdfFromBuffer(buffer);
+            const coverDataUrl = await PDFEngine.generateCoverThumbnail(pdfDoc, 320);
+            const numPages = pdfDoc.numPages;
+            const title = file.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim();
+            const id = Utils.uid();
+
+            const book = {
+              id,
+              title: title || '無題の漫画',
+              author: '',
+              tags: [],
+              notes: '',
+              fileName: file.name,
+              fileSize: file.size,
+              totalPages: numPages,
+              currentPage: 1,
+              started: false,
+              direction: 'rtl',
+              favorite: false,
+              bookmarks: [],
+              isSample: null,
+              coverDataUrl,
+              addedAt: Date.now() + i,
+              lastReadAt: 0
+            };
+
+            await StorageManager.saveFileBuffer(id, buffer);
+            await StorageManager.saveBook(book);
+            PDFEngine.docsCache.set(id, pdfDoc);
+            AppState.books.push(book);
+            successCount++;
+          } catch (err) {
+            console.error('PDF取り込みエラー:', file.name, err);
+            showToast(`「${file.name}」の読み込みに失敗しました（暗号化・破損の可能性）`, 'error', 4500);
+          }
+          progBar.style.width = `${Math.round(((i + 1) / pdfs.length) * 100)}%`;
+        }
+
+        setTimeout(() => progCard.classList.add('hidden'), 600);
+        this.render();
+        if (successCount > 0) {
+          showToast(`${successCount}冊のPDF漫画を図書館に追加しました！`, 'success');
+        }
+      },
+
+      openEditModal(bookId) {
+        const book = AppState.books.find((b) => b.id === bookId);
+        if (!book) return;
+        this.editingBookId = bookId;
+        document.getElementById('edit-cover-preview').src = book.coverDataUrl || this.fallbackCover(book.title);
+        document.getElementById('edit-title').value = book.title;
+        document.getElementById('edit-author').value = book.author || '';
+        document.getElementById('edit-tags').value = (book.tags || []).join(', ');
+        document.getElementById('edit-direction').value = book.direction || 'rtl';
+        document.getElementById('edit-notes').value = book.notes || '';
+        document.getElementById('edit-file-meta').innerHTML = `
+          <span>ファイル: <b>${Utils.escapeHtml(book.fileName)}</b></span>
+          <span>サイズ: <b>${book.isSample ? '内蔵サンプル' : Utils.formatBytes(book.fileSize)}</b></span>
+          <span>ページ数: <b>${book.totalPages}p</b></span>
+          <span>進捗: <b>${book.started ? book.currentPage : 0}/${book.totalPages}p</b></span>
+        `;
+        const modal = document.getElementById('edit-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      },
+
+      closeEditModal() {
+        const modal = document.getElementById('edit-modal');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        this.editingBookId = null;
+      },
+
+      async saveEditModal() {
+        const book = AppState.books.find((b) => b.id === this.editingBookId);
+        if (!book) return;
+        book.title = document.getElementById('edit-title').value.trim() || book.title;
+        book.author = document.getElementById('edit-author').value.trim();
+        book.tags = document.getElementById('edit-tags').value
+          .split(/[,、\s]+/)
+          .map((t) => t.replace(/^#/, '').trim())
+          .filter(Boolean);
+        book.direction = document.getElementById('edit-direction').value;
+        book.notes = document.getElementById('edit-notes').value.trim();
+        await StorageManager.saveBook(book);
+        this.closeEditModal();
+        this.render();
+        showToast('書籍情報を保存しました。', 'success', 2000);
+      },
+
+      async deleteBookWithConfirm(bookId) {
+        const book = AppState.books.find((b) => b.id === bookId);
+        if (!book) return;
+        const ok = await showConfirm({
+          title: '書籍を削除しますか？',
+          message: `「${book.title}」と読書進捗・しおりを完全に削除します。この操作は取り消せません。`,
+          okText: '削除する'
+        });
+        if (!ok) return;
+        await StorageManager.deleteBook(bookId);
+        PDFEngine.evictCache(bookId);
+        AppState.books = AppState.books.filter((b) => b.id !== bookId);
+        this.closeEditModal();
+        this.render();
+        showToast('削除しました。', 'info');
+      },
+
+      async restoreSamples() {
+        const samples = SampleMangaGenerator.createSampleBooks();
+        let added = 0;
+        for (const sb of samples) {
+          if (!AppState.books.some((b) => b.id === sb.id)) {
+            await StorageManager.saveBook(sb);
+            AppState.books.push(sb);
+            added++;
+          }
+        }
+        this.render();
+        showToast(added > 0 ? `${added}冊のサンプル漫画を追加しました。` : 'サンプル漫画は既に登録されています。', added > 0 ? 'success' : 'info');
+      },
+
+      openInfoModal() {
+        const totalBytes = AppState.books.reduce((s, b) => s + (b.fileSize || 0), 0);
+        document.getElementById('info-storage-mode').textContent = StorageManager.usingFallback
+          ? '一時メモリ（永続化不可環境）'
+          : 'IndexedDB（ブラウザ内保存）';
+        document.getElementById('info-book-count').textContent = `${AppState.books.length}冊`;
+        document.getElementById('info-storage-size').textContent = Utils.formatBytes(totalBytes);
+        PWAController.updateInfoUI();
+        const modal = document.getElementById('info-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+    };
+// ... existing code ... -->
+    // =========================================================================
+    // 8. PWA管理コントローラー (PWAController)
+    //    Service Worker登録・インストールプロンプト・オフライン通知を担当
+    // =========================================================================
+    const PWAController = {
+      deferredPrompt: null,
+      registration: null,
+      statusText: '確認中...',
+
+      isStandalone() {
+        return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      },
+
+      isIOS() {
+        return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      },
+
+      init() {
+        const installBtn = document.getElementById('pwa-install-btn');
+        const infoInstallBtn = document.getElementById('info-pwa-install-btn');
+
+        // インストール可能イベントの捕捉（Chrome / Edge / Android）
+        window.addEventListener('beforeinstallprompt', (e) => {
+          e.preventDefault();
+          this.deferredPrompt = e;
+          installBtn.classList.remove('hidden');
+          installBtn.classList.add('inline-flex');
+          this.updateInfoUI();
+        });
+
+        installBtn.addEventListener('click', () => this.promptInstall());
+        infoInstallBtn.addEventListener('click', () => this.promptInstall());
+
+        // インストール完了時
+        window.addEventListener('appinstalled', () => {
+          this.deferredPrompt = null;
+          installBtn.classList.add('hidden');
+          installBtn.classList.remove('inline-flex');
+          showToast('MangaVaultをアプリとしてインストールしました！', 'success', 3500);
+          this.updateInfoUI();
+        });
+
+        // オンライン / オフライン状態の通知
+        window.addEventListener('online', () => {
+          showToast('オンラインに復帰しました。', 'success', 2200);
+        });
+        window.addEventListener('offline', () => {
+          showToast('オフラインモードです。保存済みの漫画は引き続き読めます。', 'warning', 3500);
+        });
+
+        // Service Worker登録（HTTPSまたはlocalhost環境のみ）
+        this.registerServiceWorker();
+      },
+
+      async registerServiceWorker() {
+        if (!('serviceWorker' in navigator)) {
+          this.statusText = 'ブラウザ非対応';
+          return;
+        }
+        const host = location.hostname;
+        const isLocal = host === 'localhost' || host === '127.0.0.1';
+        if (location.protocol !== 'https:' && !isLocal) {
+          this.statusText = 'HTTPS環境で有効化';
+          return;
+        }
+
+        try {
+          // 相対パス './sw.js' で登録することで GitHub Pages のサブディレクトリでも動作
+          const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+          this.registration = reg;
+          this.statusText = navigator.onLine ? '有効（オフライン対応）' : 'オフライン動作中';
+
+          // 更新検知時にリロード案内を表示
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                this.statusText = '新バージョンあり（再読込で更新）';
+                showToast('新しいバージョンが利用できます。ページを再読み込みすると更新されます。', 'info', 5000);
+              }
+            });
+          });
+        } catch (err) {
+          console.warn('Service Worker登録失敗:', err);
+          this.statusText = '登録エラー（要ファイル配置）';
+        }
+      },
+
+      async promptInstall() {
+        if (!this.deferredPrompt) {
+          this.updateInfoUI();
+          return;
+        }
+        this.deferredPrompt.prompt();
+        try {
+          const { outcome } = await this.deferredPrompt.userChoice;
+          if (outcome === 'accepted') {
+            this.deferredPrompt = null;
+          }
+        } catch (err) {
+          console.warn('インストールプロンプト中断:', err);
+        }
+        this.updateInfoUI();
+      },
+
+      updateInfoUI() {
+        const statusEl = document.getElementById('info-pwa-status');
+        const box = document.getElementById('info-pwa-box');
+        const desc = document.getElementById('info-pwa-desc');
+        const btn = document.getElementById('info-pwa-install-btn');
+        if (!statusEl) return;
+
+        statusEl.textContent = this.isStandalone() ? 'アプリモードで起動中' : this.statusText;
+
+        if (this.isStandalone()) {
+          box.classList.add('hidden');
+          return;
+        }
+
+        if (this.deferredPrompt) {
+          box.classList.remove('hidden');
+          desc.textContent = 'ブラウザのメニューを使わずにワンタップでホーム画面やデスクトップへ追加し、全画面アプリのように使えます。';
+          btn.classList.remove('hidden');
+        } else if (this.isIOS()) {
+          box.classList.remove('hidden');
+          desc.textContent = 'iPhone / iPad では Safari の「共有」ボタン →「ホーム画面に追加」からアプリとして登録できます。';
+          btn.classList.add('hidden');
+        } else {
+          box.classList.add('hidden');
+        }
+      }
+    };
+
+    // =========================================================================
+    // 9. イベント配線・初期化
+    // =========================================================================
+    function applyTheme(isDark) {
+      AppState.darkMode = isDark;
+      document.documentElement.classList.toggle('dark', isDark);
+      Utils.savePref('darkMode', isDark);
+      // PWAタイトルバー / ステータスバー色を現在のテーマと同期
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) themeMeta.setAttribute('content', isDark ? '#121721' : '#ffffff');
+    }
+    };
+
+    // =========================================================================
+    // 7. 漫画リーダー制御 (ReaderController)
+    // =========================================================================
+    const ReaderController = {
+      touchStartX: 0,
+      touchStartY: 0,
+      touchStartTime: 0,
+      saveDebounce: null,
+
+      /** 現在の見開き構成（[pageNum] または [p1, p2]（p1 < p2））を計算 */
+      getSpreadPages(pageNum, book) {
+        const total = book.totalPages;
+        const p = Math.max(1, Math.min(total, pageNum));
+        if (AppState.reader.layout === 'single' || book.direction === 'vertical') {
+          return [p];
+        }
+        // 表紙単独表示ON: 1Pは単独、以降は(2,3),(4,5),(6,7)...
+        if (AppState.reader.coverAlone) {
+          if (p === 1) return [1];
+          const first = p % 2 === 0 ? p : p - 1;
+          return first + 1 <= total ? [first, first + 1] : [first];
+        }
+        // 表紙単独表示OFF: (1,2),(3,4),(5,6)...
+        const first = p % 2 === 1 ? p : p - 1;
+        return first + 1 <= total ? [first, first + 1] : [first];
+      },
+
+      async open(bookId) {
+        const book = AppState.books.find((b) => b.id === bookId);
+        if (!book) return;
+        const r = AppState.reader;
+        r.active = true;
+        r.book = book;
+        r.currentPage = Math.max(1, Math.min(book.totalPages, book.currentPage || 1));
+        r.zoom = 100;
+        r.hudVisible = true;
+        r.drawerOpen = false;
+
+        // 開始フラグ・最終閲覧時刻を更新
+        book.started = true;
+        book.lastReadAt = Date.now();
+        await StorageManager.saveBook(book);
+
+        document.getElementById('library-view').classList.add('hidden');
+        const view = document.getElementById('reader-view');
+        view.classList.remove('hidden');
+        view.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+
+        this.updateHeaderMeta();
+        this.applyVisualSettings();
+        this.setHudVisible(true);
+        this.closeDrawer();
+        this.syncQuickControls();
+
+        // 描画実行
+        try {
+          if (!book.isSample) {
+            document.getElementById('reader-loader').classList.remove('hidden');
+            await PDFEngine.getDocument(book);
+          }
+          await this.renderCurrentView(false);
+        } catch (err) {
+          console.error(err);
+          showToast(err.message || 'PDFを開けませんでした。', 'error', 4000);
+          this.close();
+        } finally {
+          document.getElementById('reader-loader').classList.add('hidden');
+        }
+      },
+
+      async close() {
+        const r = AppState.reader;
+        if (!r.active) return;
+        this.disconnectVerticalObserver();
+        if (document.fullscreenElement) {
+          try { await document.exitFullscreen(); } catch (_) {}
+        }
+        // 最新進捗を保存
+        if (r.book) {
+          r.book.currentPage = r.currentPage;
+          r.book.lastReadAt = Date.now();
+          await StorageManager.saveBook(r.book);
+        }
+        r.active = false;
+        r.book = null;
+        const view = document.getElementById('reader-view');
+        view.classList.add('hidden');
+        view.classList.remove('flex');
+        document.getElementById('library-view').classList.remove('hidden');
+        document.body.style.overflow = '';
+        LibraryController.render();
+      },
+
+      updateHeaderMeta() {
+        const b = AppState.reader.book;
+        if (!b) return;
+        document.getElementById('reader-title').textContent = b.title;
+        document.getElementById('reader-subtitle').textContent = `${b.author || 'PDF漫画'} • ${Utils.dirLabel(b.direction)} • ${b.totalPages}ページ`;
+      },
+
+      applyVisualSettings() {
+        const r = AppState.reader;
+        const vp = document.getElementById('reader-viewport');
+        vp.style.backgroundColor = r.bgColor;
+        const filterStr = `brightness(${r.brightness}%) sepia(${r.sepia}%)`;
+        document.getElementById('reader-canvas-group').style.filter = filterStr;
+        document.getElementById('reader-vertical-stage').style.filter = filterStr;
+      },
+
+      syncQuickControls() {
+        const r = AppState.reader;
+        if (!r.book) return;
+        const dir = r.book.direction;
+        const isVert = dir === 'vertical';
+
+        document.getElementById('quick-direction-btn').textContent = Utils.dirLabel(dir);
+        document.getElementById('quick-layout-btn').textContent = r.layout === 'spread' ? '見開き' : '単ページ';
+        document.getElementById('quick-layout-btn').classList.toggle('hidden', isVert);
+        document.getElementById('quick-cover-btn').textContent = `表紙単独: ${r.coverAlone ? 'ON' : 'OFF'}`;
+        document.getElementById('quick-cover-btn').classList.toggle('hidden', isVert || r.layout !== 'spread');
+        document.getElementById('quick-zoom-label').textContent = `${r.zoom}%`;
+
+        // しおりアイコン状態
+        const isBookmarked = (r.book.bookmarks || []).includes(r.currentPage);
+        const bmBtn = document.getElementById('reader-bookmark-btn');
+        const bmIcon = document.getElementById('reader-bookmark-icon');
+        bmBtn.classList.toggle('text-amber-400', isBookmarked);
+        bmIcon.setAttribute('fill', isBookmarked ? 'currentColor' : 'none');
+
+        // 設定タブUI同期
+        document.querySelectorAll('.setting-dir-btn').forEach((btn) => {
+          const active = btn.dataset.settingDir === dir;
+          btn.className = active
+            ? 'setting-dir-btn py-2 px-1 rounded-xl border text-xs font-bold transition bg-amber-500 border-amber-400 text-slate-950'
+            : 'setting-dir-btn py-2 px-1 rounded-xl border text-xs font-semibold transition bg-library-950 border-slate-700 text-slate-300 hover:border-amber-500/50';
+        });
+        document.getElementById('setting-layout-section').classList.toggle('opacity-40', isVert);
+        document.querySelectorAll('.setting-layout-btn').forEach((btn) => {
+          const active = btn.dataset.settingLayout === r.layout;
+          btn.className = active
+            ? 'setting-layout-btn py-2 rounded-xl border text-xs font-bold transition bg-amber-500 border-amber-400 text-slate-950'
+            : 'setting-layout-btn py-2 rounded-xl border text-xs font-semibold transition bg-library-950 border-slate-700 text-slate-300 hover:border-amber-500/50';
+        });
+        document.getElementById('setting-cover-alone').checked = r.coverAlone;
+        document.getElementById('setting-gutter-shadow').checked = r.gutterShadow;
+
+        document.querySelectorAll('.setting-fit-btn').forEach((btn) => {
+          const active = btn.dataset.settingFit === r.fitMode;
+          btn.className = active
+            ? 'setting-fit-btn py-2 rounded-xl border text-xs font-bold transition bg-amber-500 border-amber-400 text-slate-950'
+            : 'setting-fit-btn py-2 rounded-xl border text-xs font-semibold transition bg-library-950 border-slate-700 text-slate-300 hover:border-amber-500/50';
+        });
+        document.getElementById('setting-zoom-val').textContent = `${r.zoom}%`;
+        document.getElementById('setting-zoom-range').value = r.zoom;
+        document.getElementById('setting-brightness-val').textContent = `${r.brightness}%`;
+        document.getElementById('setting-brightness-range').value = r.brightness;
+        document.getElementById('setting-sepia-val').textContent = `${r.sepia}%`;
+        document.getElementById('setting-sepia-range').value = r.sepia;
+        document.querySelectorAll('.setting-bg-btn').forEach((btn) => {
+          const active = btn.dataset.settingBg === r.bgColor;
+          btn.classList.toggle('border-amber-400', active);
+          btn.classList.toggle('border-slate-600', !active);
+        });
+
+        this.updatePageSliderUI();
+      },
+
+      /** ページスライダーと左右ボタンラベルを更新（RTL時は直感的に右→左進行！） */
+      updatePageSliderUI() {
+        const r = AppState.reader;
+        if (!r.book) return;
+        const total = r.book.totalPages;
+        const pages = this.getSpreadPages(r.currentPage, r.book);
+        const label = pages.length === 2 ? `${pages[0]}–${pages[1]}` : `${pages[0]}`;
+        const progressPage = pages[pages.length - 1];
+        const pct = Math.round((progressPage / total) * 100);
+
+        document.getElementById('reader-page-label').textContent = label;
+        document.getElementById('reader-total-pages').textContent = total;
+        document.getElementById('reader-progress-pct').textContent = `(${pct}%)`;
+
+        const slider = document.getElementById('reader-page-slider');
+        slider.min = 1;
+        slider.max = total;
+
+        const isRtl = r.book.direction === 'rtl';
+        if (isRtl) {
+          // RTL: 右端=1P、左端=最終P（スライダーを左に動かすと進む）
+          slider.value = total - r.currentPage + 1;
+          document.getElementById('slider-edge-left').textContent = total;
+          document.getElementById('slider-edge-right').textContent = '1';
+          document.getElementById('prev-btn-label').textContent = '次へ';
+          document.getElementById('next-btn-label').textContent = '前へ';
+        } else {
+          slider.value = r.currentPage;
+          document.getElementById('slider-edge-left').textContent = '1';
+          document.getElementById('slider-edge-right').textContent = total;
+          document.getElementById('prev-btn-label').textContent = '前へ';
+          document.getElementById('next-btn-label').textContent = '次へ';
+        }
+      },
+
+      /** 進捗をデバウンス保存 */
+      persistProgress() {
+        clearTimeout(this.saveDebounce);
+        this.saveDebounce = setTimeout(async () => {
+          if (!AppState.reader.book) return;
+          AppState.reader.book.currentPage = AppState.reader.currentPage;
+          AppState.reader.book.started = true;
+          AppState.reader.book.lastReadAt = Date.now();
+          await StorageManager.saveBook(AppState.reader.book);
+        }, 250);
+      },
+
+      setHudVisible(visible) {
+        AppState.reader.hudVisible = visible;
+        document.getElementById('reader-top-hud').classList.toggle('hud-hidden-top', !visible);
+        document.getElementById('reader-bottom-hud').classList.toggle('hud-hidden-bottom', !visible);
+      },
+
+      flashIcon(dirSymbol) {
+        const box = document.getElementById('reader-tap-feedback');
+        const badge = document.getElementById('tap-feedback-badge');
+        badge.innerHTML = dirSymbol === 'prev'
+          ? '<svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>'
+          : '<svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>';
+        box.classList.remove('hidden');
+        box.classList.add('flex');
+        badge.classList.remove('animate-tap-flash');
+        void badge.offsetWidth;
+        badge.classList.add('animate-tap-flash');
+        setTimeout(() => {
+          box.classList.add('hidden');
+          box.classList.remove('flex');
+        }, 420);
+      },
+
+      /** 現在のモードに応じて描画を切り替える */
+      async renderCurrentView(animate = true) {
+        const r = AppState.reader;
+        if (!r.active || !r.book) return;
+
+        const isVert = r.book.direction === 'vertical';
+        const pagedStage = document.getElementById('reader-paged-stage');
+        const vertStage = document.getElementById('reader-vertical-stage');
+        const tapZones = document.getElementById('reader-tap-zones');
+
+        if (isVert) {
+          pagedStage.classList.add('hidden');
+          tapZones.classList.add('hidden');
+          vertStage.classList.remove('hidden');
+          await this.renderVerticalMode();
+        } else {
+          this.disconnectVerticalObserver();
+          vertStage.classList.add('hidden');
+          pagedStage.classList.remove('hidden');
+          tapZones.classList.remove('hidden');
+          await this.renderPagedMode(animate);
+        }
+        this.syncQuickControls();
+      },
+
+      /** 単ページ / 見開きレンダリング */
+      async renderPagedMode(animate = true) {
+        const r = AppState.reader;
+        const seq = ++r.renderSeq;
+        const book = r.book;
+        const pages = this.getSpreadPages(r.currentPage, book);
+        const vp = document.getElementById('reader-viewport');
+        const vpW = Math.max(200, vp.clientWidth - 16);
+        const vpH = Math.max(200, vp.clientHeight - 16);
+
+        const cLeft = document.getElementById('reader-canvas-left');
+        const cRight = document.getElementById('reader-canvas-right');
+        const group = document.getElementById('reader-canvas-group');
+
+        cLeft.classList.remove('spread-gutter-left');
+        cRight.classList.remove('spread-gutter-right');
+
+        const zoomScale = r.zoom / 100;
+
+        try {
+          if (pages.length === 1) {
+            cLeft.classList.add('hidden');
+            cRight.classList.remove('hidden');
+            const sz = await PDFEngine.getPageBaseSize(book, pages[0]);
+            if (seq !== r.renderSeq) return;
+            const scale = r.fitMode === 'width'
+              ? (vpW / sz.width) * zoomScale
+              : Math.min(vpW / sz.width, vpH / sz.height) * zoomScale;
+            await PDFEngine.renderPageToCanvas(book, pages[0], cRight, sz.width * scale, sz.height * scale);
+          } else {
+            // 見開き（RTLなら大きいページが左、小さいページが右）
+            const [pA, pB] = pages;
+            const leftPage = book.direction === 'rtl' ? pB : pA;
+            const rightPage = book.direction === 'rtl' ? pA : pB;
+
+            const [szL, szR] = await Promise.all([
+              PDFEngine.getPageBaseSize(book, leftPage),
+              PDFEngine.getPageBaseSize(book, rightPage)
+            ]);
+            if (seq !== r.renderSeq) return;
+
+            // 高さを揃えるための正規化
+            const maxBaseH = Math.max(szL.height, szR.height);
+            const normWL = szL.width * (maxBaseH / szL.height);
+            const normWR = szR.width * (maxBaseH / szR.height);
+            const totalW = normWL + normWR;
+
+            const scale = r.fitMode === 'width'
+              ? (vpW / totalW) * zoomScale
+              : Math.min(vpW / totalW, vpH / maxBaseH) * zoomScale;
+
+            cLeft.classList.remove('hidden');
+            cRight.classList.remove('hidden');
+            if (r.gutterShadow) {
+              cLeft.classList.add('spread-gutter-left');
+              cRight.classList.add('spread-gutter-right');
+            }
+
+            await Promise.all([
+              PDFEngine.renderPageToCanvas(book, leftPage, cLeft, normWL * scale, maxBaseH * scale),
+              PDFEngine.renderPageToCanvas(book, rightPage, cRight, normWR * scale, maxBaseH * scale)
+            ]);
+          }
+
+          if (animate && seq === r.renderSeq) {
+            group.classList.remove('animate-page-turn');
+            void group.offsetWidth;
+            group.classList.add('animate-page-turn');
+          }
+
+          // ズームが100%以下・画面フィットならビューポートのスクロール位置をリセット
+          if (r.zoom <= 100 && r.fitMode === 'page') {
+            vp.scrollTop = 0;
+            vp.scrollLeft = 0;
+          }
+          // ページ先頭フィット時は上に合わせる
+          if (r.fitMode === 'width') {
+            vp.scrollTop = 0;
+          }
+        } catch (err) {
+          console.error('ページ描画エラー:', err);
+          showToast('ページの描画中にエラーが発生しました。', 'error');
+        }
+      },
+
+      disconnectVerticalObserver() {
+        if (AppState.reader.verticalObserver) {
+          AppState.reader.verticalObserver.disconnect();
+          AppState.reader.verticalObserver = null;
+        }
+      },
+
+      /** 縦スクロール（Webtoon）モード：IntersectionObserverで遅延レンダリング */
+      async renderVerticalMode() {
+        const r = AppState.reader;
+        const book = r.book;
+        const stage = document.getElementById('reader-vertical-stage');
+        const vp = document.getElementById('reader-viewport');
+        this.disconnectVerticalObserver();
+
+        const targetW = Math.min(vp.clientWidth - (window.innerWidth >= 640 ? 32 : 0), 900) * (r.zoom / 100);
+        stage.style.maxWidth = `${Math.max(300, Math.round(targetW))}px`;
+
+        stage.innerHTML = '';
+        const baseSz = await PDFEngine.getPageBaseSize(book, 1);
+        const estH = Math.round(targetW * (baseSz.height / baseSz.width));
+
+        const wrappers = [];
+        for (let p = 1; p <= book.totalPages; p++) {
+          const wrap = document.createElement('div');
+          wrap.dataset.pageNum = p;
+          wrap.className = 'relative w-full bg-white/5 flex items-center justify-center overflow-hidden shadow-md';
+          wrap.style.minHeight = `${Math.min(estH, 900)}px`;
+          wrap.innerHTML = `<span class="text-xs text-slate-400 font-mono">${p} / ${book.totalPages}</span>`;
+          stage.appendChild(wrap);
+          wrappers.push(wrap);
+        }
+
+        // タップでHUD表示切替
+        stage.onclick = () => this.setHudVisible(!r.hudVisible);
+
+        // 遅延描画＆現在ページ追跡
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach(async (entry) => {
+            const el = entry.target;
+            const p = Number(el.dataset.pageNum);
+            if (entry.isIntersecting) {
+              // 画面内に入ったら描画
+              if (!el.dataset.rendered) {
+                el.dataset.rendered = 'loading';
+                const canvas = document.createElement('canvas');
+                canvas.className = 'w-full h-auto block bg-white';
+                try {
+                  const sz = await PDFEngine.getPageBaseSize(book, p);
+                  const w = Math.max(260, stage.clientWidth || targetW);
+                  const h = w * (sz.height / sz.width);
+                  el.style.minHeight = '';
+                  el.innerHTML = '';
+                  el.appendChild(canvas);
+                  await PDFEngine.renderPageToCanvas(book, p, canvas, w, h);
+                  el.dataset.rendered = 'done';
+                } catch (e) {
+                  el.dataset.rendered = '';
+                }
+              }
+              if (entry.intersectionRatio >= 0.35) {
+                r.currentPage = p;
+                this.updatePageSliderUI();
+                this.persistProgress();
+                // しおりボタン同期
+                const isBm = (book.bookmarks || []).includes(p);
+                document.getElementById('reader-bookmark-btn').classList.toggle('text-amber-400', isBm);
+                document.getElementById('reader-bookmark-icon').setAttribute('fill', isBm ? 'currentColor' : 'none');
+              }
+            }
+          });
+        }, { root: vp, rootMargin: '400px 0px', threshold: [0.05, 0.35, 0.65] });
+
+        wrappers.forEach((w) => io.observe(w));
+        r.verticalObserver = io;
+
+        // 開いていたページ位置へスクロール
+        const targetEl = wrappers[r.currentPage - 1];
+        if (targetEl && r.currentPage > 1) {
+          requestAnimationFrame(() => targetEl.scrollIntoView({ behavior: 'auto', block: 'start' }));
+        } else {
+          vp.scrollTop = 0;
+        }
+      },
+
+      /** ページ移動ヘルパー（単/見開き対応） */
+      async goNext() {
+        const r = AppState.reader;
+        if (!r.active || !r.book) return;
+        const pages = this.getSpreadPages(r.currentPage, r.book);
+        const last = pages[pages.length - 1];
+        if (last >= r.book.totalPages) {
+          showToast('最終ページです', 'info', 1400);
+          return;
+        }
+        r.currentPage = last + 1;
+        this.persistProgress();
+        await this.renderCurrentView(true);
+      },
+
+      async goPrev() {
+        const r = AppState.reader;
+        if (!r.active || !r.book) return;
+        const pages = this.getSpreadPages(r.currentPage, r.book);
+        const first = pages[0];
+        if (first <= 1) {
+          showToast('最初のページです', 'info', 1400);
+          return;
+        }
+        r.currentPage = first - 1;
+        this.persistProgress();
+        await this.renderCurrentView(true);
+      },
+
+      async goToPage(pageNum) {
+        const r = AppState.reader;
+        if (!r.active || !r.book) return;
+        const target = Math.max(1, Math.min(r.book.totalPages, Math.round(pageNum)));
+        r.currentPage = target;
+        this.persistProgress();
+        await this.renderCurrentView(true);
+      },
+
+      /** 画面の「左ゾーン」を押したときの動作（RTLなら次へ、LTRなら前へ） */
+      onTapLeft() {
+        const r = AppState.reader;
+        if (!r.book) return;
+        if (r.book.direction === 'rtl') {
+          this.flashIcon('prev');
+          this.goNext();
+        } else {
+          this.flashIcon('prev');
+          this.goPrev();
+        }
+      },
+
+      /** 画面の「右ゾーン」を押したときの動作（RTLなら前へ、LTRなら次へ） */
+      onTapRight() {
+        const r = AppState.reader;
+        if (!r.book) return;
+        if (r.book.direction === 'rtl') {
+          this.flashIcon('next');
+          this.goPrev();
+        } else {
+          this.flashIcon('next');
+          this.goNext();
+        }
+      },
+
+      async toggleBookmark() {
+        const r = AppState.reader;
+        if (!r.book) return;
+        if (!Array.isArray(r.book.bookmarks)) r.book.bookmarks = [];
+        const p = r.currentPage;
+        const idx = r.book.bookmarks.indexOf(p);
+        if (idx >= 0) {
+          r.book.bookmarks.splice(idx, 1);
+          showToast(`P.${p} のしおりを外しました`, 'info', 1600);
+        } else {
+          r.book.bookmarks.push(p);
+          r.book.bookmarks.sort((a, b) => a - b);
+          showToast(`P.${p} にしおりを挟みました`, 'success', 1600);
+        }
+        await StorageManager.saveBook(r.book);
+        this.syncQuickControls();
+        if (r.drawerOpen && r.drawerTab === 'bookmarks') this.renderBookmarksPanel();
+        if (r.drawerOpen && r.drawerTab === 'thumbs') this.renderThumbsPanel();
+      },
+
+      openDrawer(tab = 'thumbs') {
+        AppState.reader.drawerOpen = true;
+        document.getElementById('reader-drawer-backdrop').classList.remove('hidden');
+        document.getElementById('reader-drawer').classList.remove('translate-x-full');
+        this.switchDrawerTab(tab);
+      },
+
+      closeDrawer() {
+        AppState.reader.drawerOpen = false;
+        document.getElementById('reader-drawer-backdrop').classList.add('hidden');
+        document.getElementById('reader-drawer').classList.add('translate-x-full');
+      },
+
+      switchDrawerTab(tab) {
+        AppState.reader.drawerTab = tab;
+        document.querySelectorAll('.drawer-tab').forEach((btn) => {
+          const active = btn.dataset.drawerTab === tab;
+          btn.className = active
+            ? 'drawer-tab flex-1 py-1.5 rounded-lg text-xs font-bold transition bg-amber-500 text-slate-950'
+            : 'drawer-tab flex-1 py-1.5 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white';
+        });
+        document.getElementById('drawer-panel-thumbs').classList.toggle('hidden', tab !== 'thumbs');
+        document.getElementById('drawer-panel-bookmarks').classList.toggle('hidden', tab !== 'bookmarks');
+        document.getElementById('drawer-panel-settings').classList.toggle('hidden', tab !== 'settings');
+
+        if (tab === 'thumbs') this.renderThumbsPanel();
+        if (tab === 'bookmarks') this.renderBookmarksPanel();
+        if (tab === 'settings') this.syncQuickControls();
+      },
+
+      /** サムネイル一覧の遅延描画 */
+      renderThumbsPanel() {
+        const r = AppState.reader;
+        const book = r.book;
+        if (!book) return;
+        const grid = document.getElementById('thumbs-grid');
+        grid.innerHTML = '';
+        const activePages = this.getSpreadPages(r.currentPage, book);
+        const bmSet = new Set(book.bookmarks || []);
+
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach(async (entry) => {
+            if (!entry.isIntersecting) return;
+            const cell = entry.target;
+            if (cell.dataset.loaded) return;
+            cell.dataset.loaded = '1';
+            const p = Number(cell.dataset.page);
+            const canvas = cell.querySelector('canvas');
+            try {
+              const sz = await PDFEngine.getPageBaseSize(book, p);
+              const w = 110;
+              const h = w * (sz.height / sz.width);
+              await PDFEngine.renderPageToCanvas(book, p, canvas, w, h);
+              canvas.style.width = '100%';
+              canvas.style.height = '100%';
+            } catch (_) {}
+          });
+        }, { root: document.getElementById('drawer-panel-thumbs'), rootMargin: '120px' });
+
+        for (let p = 1; p <= book.totalPages; p++) {
+          const isCurrent = activePages.includes(p);
+          const isBm = bmSet.has(p);
+          const cell = document.createElement('button');
+          cell.dataset.page = p;
+          cell.className = `relative rounded-xl overflow-hidden border-2 transition aspect-[3/4.2] bg-slate-800 flex flex-col items-center justify-center group ${isCurrent ? 'border-amber-400 ring-2 ring-amber-400/35' : 'border-slate-700 hover:border-amber-500/60'}`;
+          cell.innerHTML = `
+            <canvas class="w-full h-full object-cover"></canvas>
+            ${isBm ? '<span class="absolute top-1 right-1 text-amber-400 drop-shadow"><svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24"><path d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/></svg></span>' : ''}
+            <span class="absolute bottom-0 inset-x-0 bg-black/70 text-[10px] font-bold py-0.5 tabular-nums ${isCurrent ? 'text-amber-300' : 'text-white'}">${p}</span>
+          `;
+          cell.addEventListener('click', () => {
+            this.goToPage(p);
+            this.closeDrawer();
+          });
+          grid.appendChild(cell);
+          io.observe(cell);
+        }
+      },
+
+      renderBookmarksPanel() {
+        const r = AppState.reader;
+        const book = r.book;
+        if (!book) return;
+        const listEl = document.getElementById('bookmarks-list');
+        const bms = [...(book.bookmarks || [])].sort((a, b) => a - b);
+
+        if (bms.length === 0) {
+          listEl.innerHTML = '<div class="text-center text-xs text-slate-500 py-8">まだしおりがありません。<br>読んでいる途中で上のボタンや B キーで追加できます。</div>';
+          return;
+        }
+        listEl.innerHTML = bms.map((p) => `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-library-950 border border-slate-800 hover:border-amber-500/50 transition">
+            <button data-bm-jump="${p}" class="flex-1 text-left flex items-center gap-2.5">
+              <span class="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold text-xs tabular-nums">${p}</span>
+              <div>
+                <div class="text-xs font-bold text-slate-100">${p} ページ目</div>
+                <div class="text-[10px] text-slate-400">全体の ${Math.round((p / book.totalPages) * 100)}% 地点</div>
+              </div>
+            </button>
+            <button data-bm-del="${p}" class="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition" title="しおりを削除">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
+          </div>
+        `).join('');
+
+        listEl.querySelectorAll('[data-bm-jump]').forEach((btn) => {
+          btn.onclick = () => {
+            this.goToPage(Number(btn.dataset.bmJump));
+            this.closeDrawer();
+          };
+        });
+        listEl.querySelectorAll('[data-bm-del]').forEach((btn) => {
+          btn.onclick = async () => {
+            const p = Number(btn.dataset.bmDel);
+            book.bookmarks = book.bookmarks.filter((x) => x !== p);
+            await StorageManager.saveBook(book);
+            this.renderBookmarksPanel();
+            this.syncQuickControls();
+          };
+        });
+      },
+
+      async setDirection(dir) {
+        const r = AppState.reader;
+        if (!r.book) return;
+        r.book.direction = dir;
+        await StorageManager.saveBook(r.book);
+        this.updateHeaderMeta();
+        await this.renderCurrentView(false);
+        showToast(`表示モード: ${Utils.dirLabel(dir)}`, 'info', 1400);
+      },
+
+      async toggleFullscreen() {
+        const el = document.getElementById('reader-view');
+        try {
+          if (!document.fullscreenElement) {
+            await el.requestFullscreen();
+          } else {
+            await document.exitFullscreen();
+          }
+        } catch (_) {
+          showToast('お使いの環境では全画面モードを利用できません。', 'warning', 2000);
+        }
+      },
+
+      setZoom(newZoom) {
+        const clamped = Math.max(50, Math.min(250, Math.round(newZoom)));
+        AppState.reader.zoom = clamped;
+        this.renderCurrentView(false);
+      }
+    };
+
+    // =========================================================================
+    // 8. イベント配線・初期化
+    // =========================================================================
+    function applyTheme(isDark) {
+      AppState.darkMode = isDark;
+      document.documentElement.classList.toggle('dark', isDark);
+      Utils.savePref('darkMode', isDark);
+    }
+
+    function bindEvents() {
+      // --- ライブラリ側 ---
+      document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+        applyTheme(!AppState.darkMode);
+        LibraryController.renderBooks();
+      });
+
+      const fileInput = document.getElementById('pdf-file-input');
+      document.getElementById('upload-btn').addEventListener('click', () => fileInput.click());
+      document.getElementById('dropzone-card').addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length) {
+          LibraryController.importPdfFiles(e.target.files);
+          e.target.value = '';
+        }
+      });
+
+      // 画面全体ドラッグ＆ドロップ
+      let dragDepth = 0;
+      const overlay = document.getElementById('global-drop-overlay');
+      window.addEventListener('dragenter', (e) => {
+        if (AppState.reader.active) return;
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
+        e.preventDefault();
+        dragDepth++;
+        overlay.classList.remove('hidden');
+        overlay.classList.add('flex');
+      });
+      window.addEventListener('dragover', (e) => {
+        if (AppState.reader.active) return;
+        e.preventDefault();
+      });
+      window.addEventListener('dragleave', () => {
+        if (AppState.reader.active) return;
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) {
+          overlay.classList.add('hidden');
+          overlay.classList.remove('flex');
+        }
+      });
+      window.addEventListener('drop', (e) => {
+        if (AppState.reader.active) return;
+        e.preventDefault();
+        dragDepth = 0;
+        overlay.classList.add('hidden');
+        overlay.classList.remove('flex');
+        if (e.dataTransfer && e.dataTransfer.files.length) {
+          LibraryController.importPdfFiles(e.dataTransfer.files);
+        }
+      });
+
+      // 検索
+      const searchInput = document.getElementById('search-input');
+      const searchClear = document.getElementById('search-clear-btn');
+      searchInput.addEventListener('input', () => {
+        AppState.searchQuery = searchInput.value;
+        searchClear.classList.toggle('hidden', !searchInput.value);
+        LibraryController.renderBooks();
+      });
+      searchClear.addEventListener('click', () => {
+        searchInput.value = '';
+        AppState.searchQuery = '';
+        searchClear.classList.add('hidden');
+        LibraryController.renderBooks();
+      });
+
+      // フィルタータブ
+      document.querySelectorAll('.filter-tab').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          AppState.filter = btn.dataset.filter;
+          LibraryController.syncFilterTabStyles();
+          LibraryController.renderBooks();
+        });
+      });
+
+      // タグ・ソート・ビュー切替
+      document.getElementById('tag-filter-select').addEventListener('change', (e) => {
+        AppState.tagFilter = e.target.value;
+        LibraryController.renderBooks();
+      });
+      const sortSelect = document.getElementById('sort-select');
+      sortSelect.value = AppState.sortBy;
+      sortSelect.addEventListener('change', (e) => {
+        AppState.sortBy = e.target.value;
+        Utils.savePref('sortBy', AppState.sortBy);
+        LibraryController.renderBooks();
+      });
+      document.querySelectorAll('.view-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          AppState.viewMode = btn.dataset.view;
+          Utils.savePref('viewMode', AppState.viewMode);
+          LibraryController.syncViewModeStyles();
+          LibraryController.renderBooks();
+        });
+      });
+
+      // 編集モーダル
+      document.getElementById('edit-modal-close').addEventListener('click', () => LibraryController.closeEditModal());
+      document.getElementById('edit-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'edit-modal') LibraryController.closeEditModal();
+      });
+      document.getElementById('edit-save-btn').addEventListener('click', () => LibraryController.saveEditModal());
+      document.getElementById('edit-delete-btn').addEventListener('click', () => {
+        if (LibraryController.editingBookId) LibraryController.deleteBookWithConfirm(LibraryController.editingBookId);
+      });
+      document.getElementById('edit-reset-progress-btn').addEventListener('click', async () => {
+        const b = AppState.books.find((x) => x.id === LibraryController.editingBookId);
+        if (!b) return;
+        b.currentPage = 1;
+        b.started = false;
+        b.lastReadAt = 0;
+        await StorageManager.saveBook(b);
+        LibraryController.closeEditModal();
+        LibraryController.render();
+        showToast('読書進捗を未読にリセットしました。', 'info');
+      });
+
+      // 情報モーダル
+      document.getElementById('library-info-btn').addEventListener('click', () => LibraryController.openInfoModal());
+      document.getElementById('info-modal-close').addEventListener('click', () => {
+        document.getElementById('info-modal').classList.add('hidden');
+        document.getElementById('info-modal').classList.remove('flex');
+      });
+      document.getElementById('info-modal').addEventListener('click', (e) => {
+        if (e.target.id === 'info-modal') {
+          e.target.classList.add('hidden');
+          e.target.classList.remove('flex');
+        }
+      });
+      document.getElementById('restore-samples-btn').addEventListener('click', () => LibraryController.restoreSamples());
+      document.getElementById('clear-all-btn').addEventListener('click', async () => {
+        const ok = await showConfirm({
+          title: '全データを削除しますか？',
+          message: '登録したすべてのPDFファイル・読書進捗・しおりがブラウザから完全に削除されます。',
+          okText: 'すべて削除'
+        });
+        if (!ok) return;
+        AppState.books.forEach((b) => PDFEngine.evictCache(b.id));
+        await StorageManager.clearAll();
+        AppState.books = [];
+        document.getElementById('info-modal').classList.add('hidden');
+        document.getElementById('info-modal').classList.remove('flex');
+        LibraryController.render();
+        showToast('すべての蔵書データを削除しました。', 'info');
+      });
+
+      // --- リーダー側 ---
+      document.getElementById('reader-back-btn').addEventListener('click', () => ReaderController.close());
+      document.getElementById('reader-bookmark-btn').addEventListener('click', () => ReaderController.toggleBookmark());
+      document.getElementById('drawer-add-bookmark-btn').addEventListener('click', () => ReaderController.toggleBookmark());
+      document.getElementById('reader-thumbs-btn').addEventListener('click', () => ReaderController.openDrawer('thumbs'));
+      document.getElementById('reader-settings-btn').addEventListener('click', () => ReaderController.openDrawer('settings'));
+      document.getElementById('reader-fullscreen-btn').addEventListener('click', () => ReaderController.toggleFullscreen());
+      document.getElementById('reader-drawer-close').addEventListener('click', () => ReaderController.closeDrawer());
+      document.getElementById('reader-drawer-backdrop').addEventListener('click', () => ReaderController.closeDrawer());
+
+      document.querySelectorAll('.drawer-tab').forEach((btn) => {
+        btn.addEventListener('click', () => ReaderController.switchDrawerTab(btn.dataset.drawerTab));
+      });
+
+      // ページ番号ジャンプ
+      document.getElementById('jump-page-btn').addEventListener('click', () => {
+        const val = parseInt(document.getElementById('jump-page-input').value, 10);
+        if (!isNaN(val)) {
+          ReaderController.goToPage(val);
+          ReaderController.closeDrawer();
+        }
+      });
+
+      // タップゾーン
+      document.getElementById('tap-zone-left').addEventListener('click', () => ReaderController.onTapLeft());
+      document.getElementById('tap-zone-right').addEventListener('click', () => ReaderController.onTapRight());
+      document.getElementById('tap-zone-center').addEventListener('click', () => {
+        ReaderController.setHudVisible(!AppState.reader.hudVisible);
+      });
+
+      // 下部バー 前/次ボタン（RTL時は見た目通り左ボタンで進む）
+      document.getElementById('reader-prev-btn').addEventListener('click', () => ReaderController.onTapLeft());
+      document.getElementById('reader-next-btn').addEventListener('click', () => ReaderController.onTapRight());
+
+      // スライダー操作
+      const slider = document.getElementById('reader-page-slider');
+      slider.addEventListener('input', () => {
+        const r = AppState.reader;
+        if (!r.book) return;
+        const val = Number(slider.value);
+        const page = r.book.direction === 'rtl' ? (r.book.totalPages - val + 1) : val;
+        const pages = ReaderController.getSpreadPages(page, r.book);
+        document.getElementById('reader-page-label').textContent = pages.length === 2 ? `${pages[0]}–${pages[1]}` : `${pages[0]}`;
+      });
+      slider.addEventListener('change', () => {
+        const r = AppState.reader;
+        if (!r.book) return;
+        const val = Number(slider.value);
+        const page = r.book.direction === 'rtl' ? (r.book.totalPages - val + 1) : val;
+        ReaderController.goToPage(page);
+      });
+
+      // クイック切替ボタン
+      document.getElementById('quick-direction-btn').addEventListener('click', () => {
+        const order = ['rtl', 'ltr', 'vertical'];
+        const cur = AppState.reader.book?.direction || 'rtl';
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        ReaderController.setDirection(next);
+      });
+      document.getElementById('quick-layout-btn').addEventListener('click', () => {
+        AppState.reader.layout = AppState.reader.layout === 'spread' ? 'single' : 'spread';
+        Utils.savePref('reader_layout', AppState.reader.layout);
+        ReaderController.renderCurrentView(false);
+      });
+      document.getElementById('quick-cover-btn').addEventListener('click', () => {
+        AppState.reader.coverAlone = !AppState.reader.coverAlone;
+        Utils.savePref('reader_coverAlone', AppState.reader.coverAlone);
+        ReaderController.renderCurrentView(false);
+      });
+      document.getElementById('quick-zoom-in').addEventListener('click', () => ReaderController.setZoom(AppState.reader.zoom + 20));
+      document.getElementById('quick-zoom-out').addEventListener('click', () => ReaderController.setZoom(AppState.reader.zoom - 20));
+
+      // 設定パネル詳細コントロール
+      document.querySelectorAll('.setting-dir-btn').forEach((btn) => {
+        btn.addEventListener('click', () => ReaderController.setDirection(btn.dataset.settingDir));
+      });
+      document.querySelectorAll('.setting-layout-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          AppState.reader.layout = btn.dataset.settingLayout;
+          Utils.savePref('reader_layout', AppState.reader.layout);
+          ReaderController.renderCurrentView(false);
+        });
+      });
+      document.getElementById('setting-cover-alone').addEventListener('change', (e) => {
+        AppState.reader.coverAlone = e.target.checked;
+        Utils.savePref('reader_coverAlone', AppState.reader.coverAlone);
+        ReaderController.renderCurrentView(false);
+      });
+      document.getElementById('setting-gutter-shadow').addEventListener('change', (e) => {
+        AppState.reader.gutterShadow = e.target.checked;
+        Utils.savePref('reader_gutterShadow', AppState.reader.gutterShadow);
+        ReaderController.renderCurrentView(false);
+      });
+      document.querySelectorAll('.setting-fit-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          AppState.reader.fitMode = btn.dataset.settingFit;
+          Utils.savePref('reader_fitMode', AppState.reader.fitMode);
+          ReaderController.renderCurrentView(false);
+        });
+      });
+      document.getElementById('setting-zoom-range').addEventListener('input', (e) => {
+        AppState.reader.zoom = Number(e.target.value);
+        document.getElementById('setting-zoom-val').textContent = `${AppState.reader.zoom}%`;
+        document.getElementById('quick-zoom-label').textContent = `${AppState.reader.zoom}%`;
+      });
+      document.getElementById('setting-zoom-range').addEventListener('change', (e) => {
+        ReaderController.setZoom(Number(e.target.value));
+      });
+      document.getElementById('setting-brightness-range').addEventListener('input', (e) => {
+        AppState.reader.brightness = Number(e.target.value);
+        Utils.savePref('reader_brightness', AppState.reader.brightness);
+        document.getElementById('setting-brightness-val').textContent = `${AppState.reader.brightness}%`;
+        ReaderController.applyVisualSettings();
+      });
+      document.getElementById('setting-sepia-range').addEventListener('input', (e) => {
+        AppState.reader.sepia = Number(e.target.value);
+        Utils.savePref('reader_sepia', AppState.reader.sepia);
+        document.getElementById('setting-sepia-val').textContent = `${AppState.reader.sepia}%`;
+        ReaderController.applyVisualSettings();
+      });
+      document.querySelectorAll('.setting-bg-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          AppState.reader.bgColor = btn.dataset.settingBg;
+          Utils.savePref('reader_bgColor', AppState.reader.bgColor);
+          ReaderController.applyVisualSettings();
+          ReaderController.syncQuickControls();
+        });
+      });
+      document.getElementById('reset-reader-filters-btn').addEventListener('click', () => {
+        AppState.reader.zoom = 100;
+        AppState.reader.brightness = 100;
+        AppState.reader.sepia = 0;
+        AppState.reader.bgColor = '#111318';
+        Utils.savePref('reader_brightness', 100);
+        Utils.savePref('reader_sepia', 0);
+        Utils.savePref('reader_bgColor', '#111318');
+        ReaderController.applyVisualSettings();
+        ReaderController.renderCurrentView(false);
+        showToast('表示設定をリセットしました。', 'info', 1400);
+      });
+
+      // タッチスワイプ操作（ページモードで100%ズーム時）
+      const vp = document.getElementById('reader-viewport');
+      vp.addEventListener('touchstart', (e) => {
+        if (!AppState.reader.active || e.touches.length !== 1) return;
+        ReaderController.touchStartX = e.touches[0].clientX;
+        ReaderController.touchStartY = e.touches[0].clientY;
+        ReaderController.touchStartTime = Date.now();
+      }, { passive: true });
+      vp.addEventListener('touchend', (e) => {
+        const r = AppState.reader;
+        if (!r.active || !r.book || r.book.direction === 'vertical' || r.zoom > 105) return;
+        if (!e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - ReaderController.touchStartX;
+        const dy = e.changedTouches[0].clientY - ReaderController.touchStartY;
+        const dt = Date.now() - ReaderController.touchStartTime;
+        if (dt < 450 && Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          if (dx > 0) {
+            // 右へスワイプ: RTLなら次のページ、LTRなら前のページ
+            r.book.direction === 'rtl' ? ReaderController.goNext() : ReaderController.goPrev();
+          } else {
+            // 左へスワイプ: RTLなら前のページ、LTRなら次のページ
+            r.book.direction === 'rtl' ? ReaderController.goPrev() : ReaderController.goNext();
+          }
+        }
+      }, { passive: true });
+
+      // フルスクリーンアイコン同期
+      document.addEventListener('fullscreenchange', () => {
+        const isFs = Boolean(document.fullscreenElement);
+        document.getElementById('fs-enter-icon').classList.toggle('hidden', isFs);
+        document.getElementById('fs-exit-icon').classList.toggle('hidden', !isFs);
+      });
+
+      // キーボードショートカット
+      window.addEventListener('keydown', (e) => {
+        const tag = e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+        if (!AppState.reader.active) return;
+
+        switch (e.key) {
+          case 'ArrowLeft':
+            e.preventDefault();
+            ReaderController.onTapLeft();
+            break;
+          case 'ArrowRight':
+            e.preventDefault();
+            ReaderController.onTapRight();
+            break;
+          case ' ':
+            e.preventDefault();
+            e.shiftKey ? ReaderController.goPrev() : ReaderController.goNext();
+            break;
+          case 'Escape':
+            if (AppState.reader.drawerOpen) ReaderController.closeDrawer();
+            else ReaderController.close();
+            break;
+          case 'b':
+          case 'B':
+            ReaderController.toggleBookmark();
+            break;
+          case 't':
+          case 'T':
+            AppState.reader.drawerOpen && AppState.reader.drawerTab === 'thumbs'
+              ? ReaderController.closeDrawer()
+              : ReaderController.openDrawer('thumbs');
+            break;
+          case 's':
+          case 'S':
+            AppState.reader.drawerOpen && AppState.reader.drawerTab === 'settings'
+              ? ReaderController.closeDrawer()
+              : ReaderController.openDrawer('settings');
+            break;
+          case 'm':
+          case 'M':
+            AppState.reader.layout = AppState.reader.layout === 'spread' ? 'single' : 'spread';
+            Utils.savePref('reader_layout', AppState.reader.layout);
+            ReaderController.renderCurrentView(false);
+            break;
+          case 'f':
+          case 'F':
+            ReaderController.toggleFullscreen();
+            break;
+          case '+':
+          case '=':
+            ReaderController.setZoom(AppState.reader.zoom + 20);
+            break;
+          case '-':
+            ReaderController.setZoom(AppState.reader.zoom - 20);
+            break;
+        }
+      });
+
+      // リサイズ時の再計算（デバウンス）
+      let resizeTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          if (AppState.reader.active) {
+            ReaderController.renderCurrentView(false);
+          } else if (AppState.viewMode === 'shelf') {
+            LibraryController.renderBooks();
+          }
+        }, 160);
+      });
+    }
+
+    // アプリ起動
+    window.addEventListener('DOMContentLoaded', async () => {
+      applyTheme(AppState.darkMode);
+      LibraryController.syncFilterTabStyles();
+      LibraryController.syncViewModeStyles();
+      bindEvents();
+
+      await StorageManager.init();
+      const loadedBooks = await StorageManager.getAllBooks();
+
+      // 初回起動時（まだサンプル削除済みフラグがない場合）にサンプル漫画を自動投入
+      const seeded = Utils.loadPref('samples_seeded', false);
+      if (loadedBooks.length === 0 && !seeded) {
+        const samples = SampleMangaGenerator.createSampleBooks();
+        for (const sb of samples) {
+          await StorageManager.saveBook(sb);
+          loadedBooks.push(sb);
+        }
+        Utils.savePref('samples_seeded', true);
+      }
+
+      AppState.books = loadedBooks;
+      LibraryController.render();
+      PWAController.init();
+    });
+  </script>
+</body>
+</html>
